@@ -1,6 +1,4 @@
 import { z } from "zod";
-import { DatabaseConfigurationError } from "@/lib/db";
-import { GstnVerificationError } from "@/lib/gstn";
 import { verifyCertificate } from "@/lib/verify";
 
 const requestSchema = z.object({
@@ -8,14 +6,10 @@ const requestSchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const body = await request.text();
-  if (body.length > 4096) {
-    return Response.json({ error: "Request body is too large." }, { status: 413 });
-  }
-
   let payload: unknown;
+
   try {
-    payload = JSON.parse(body);
+    payload = await request.json();
   } catch {
     return Response.json(
       { error: "Request body must be valid JSON." },
@@ -26,33 +20,23 @@ export async function POST(request: Request) {
   const parsed = requestSchema.safeParse(payload);
   if (!parsed.success) {
     return Response.json(
-      { error: "Enter a certificate reference of 1 to 128 characters." },
+      { error: "certId must be a non-empty string of at most 128 characters." },
       { status: 400 },
     );
   }
 
   try {
     const result = await verifyCertificate(parsed.data.certId);
-    return Response.json(result, {
-      headers: { "Cache-Control": "no-store" },
+    return Response.json({
+      status: result.status,
+      ...(result.reason ? { reason: result.reason } : {}),
+      ...(result.data ? { data: result.data } : {}),
     });
   } catch (error) {
-    if (error instanceof DatabaseConfigurationError) {
-      return Response.json(
-        { error: "Verification is not configured yet." },
-        { status: 503 },
-      );
-    }
-
-    if (error instanceof GstnVerificationError) {
-      const status = error.kind === "configuration" ? 503 : 502;
-      return Response.json({ error: error.message }, { status });
-    }
-
     console.error("Certificate verification failed", error);
     return Response.json(
-      { error: "Verification is temporarily unavailable." },
-      { status: 503 },
+      { error: "Certificate verification failed." },
+      { status: 400 },
     );
   }
 }

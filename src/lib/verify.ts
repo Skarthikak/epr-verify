@@ -1,57 +1,29 @@
 import { and, eq, gte, lte, sql } from "drizzle-orm";
-import type { VerificationResult } from "@/lib/contracts";
 import { getDb } from "@/lib/db";
-import { auditLog, certificates, ctos, pibos, pwps } from "@/lib/schema";
 import { verifyGstin } from "@/lib/gstn";
+import { auditLog, certificates, ctos, pibos, pwps } from "@/lib/schema";
 
-type VerificationData = {
-  piboName: string;
-  recycledContent: string;
+export type VerifyResult = {
+  status: "VERIFIED" | "FLAGGED";
+  reason?: string;
+  data?: object;
 };
 
-type FailureCode = Extract<
-  VerificationResult,
-  { status: "FLAGGED" }
->["reason"]["code"];
+type Evaluation = {
+  entityId: string | null;
+  result: VerifyResult;
+};
 
-function flagged(
-  code: FailureCode,
-  message: string,
-  data?: VerificationData,
-): VerificationResult {
-  return {
-    status: "FLAGGED",
-    reason: { code, message },
-    ...(data ? { data } : {}),
-  };
-}
-
-async function recordResult(
-  entityId: string | null,
-  result: VerificationResult,
-) {
-  const db = getDb();
-  await db.insert(auditLog).values({
-    entityId,
-    entityTable: "certificates",
-    action:
-      result.status === "VERIFIED"
-        ? "verification_verified"
-        : `verification_flagged:${result.reason.code}`,
-    user: null,
-  });
-  return result;
-}
-
-export async function verifyCertificate(
+async function evaluateCertificate(
   certId: string,
-): Promise<VerificationResult> {
+): Promise<Evaluation> {
   const db = getDb();
-  const matches = await db
+  const [certificate] = await db
     .select({
       id: certificates.id,
+      externalId: certificates.externalId,
       pwpId: certificates.pwpId,
-      piboId: certificates.piboId,
+      quantity: certificates.quantity,
       recycledContent: certificates.recycledContent,
       pwpName: pwps.name,
       pwpGstin: pwps.gstin,
@@ -63,26 +35,15 @@ export async function verifyCertificate(
     .leftJoin(pwps, eq(certificates.pwpId, pwps.id))
     .leftJoin(pibos, eq(certificates.piboId, pibos.id))
     .where(eq(certificates.externalId, certId))
-    .limit(2);
+    .limit(1);
 
-  if (matches.length === 0) {
-    return recordResult(
-      null,
-      flagged("CERTIFICATE_NOT_FOUND", "No certificate matches that reference."),
-    );
+  if (!certificate) {
+    return {
+      entityId: null,
+      result: { status: "FLAGGED", reason: "Certificate not found." },
+    };
   }
 
-  if (matches.length > 1) {
-    return recordResult(
-      matches[0].id,
-      flagged(
-        "DUPLICATE_EXTERNAL_ID",
-        "More than one certificate uses this external reference.",
-      ),
-    );
-  }
-
-  const certificate = matches[0];
   const data =
     certificate.piboName === null
       ? undefined
@@ -90,30 +51,17 @@ export async function verifyCertificate(
           piboName: certificate.piboName,
           recycledContent: certificate.recycledContent,
         };
-
-  if (!data) {
-    return recordResult(
-      certificate.id,
-      flagged(
-        "PIBO_RECORD_INCOMPLETE",
-        "The certificate is missing its PIBO record.",
-      ),
-    );
-  }
+  const flagged = (reason: string): Evaluation => ({
+    entityId: certificate.id,
+    result: { status: "FLAGGED", reason, ...(data ? { data } : {}) },
+  });
 
   if (
     !certificate.pwpName ||
     !certificate.pwpGstin ||
     certificate.pwpStatus?.toUpperCase() !== "ACTIVE"
   ) {
-    return recordResult(
-      certificate.id,
-      flagged(
-        "PROCESSOR_INACTIVE",
-        "The listed processor is missing or is not active.",
-        data,
-      ),
-    );
+    return flagged("The processor is not active.");
   }
 
   const today = new Date().toISOString().slice(0, 10);
@@ -131,26 +79,12 @@ export async function verifyCertificate(
     .limit(1);
 
   if (!currentCto) {
-    return recordResult(
-      certificate.id,
-      flagged(
-        "CTO_NOT_CURRENT",
-        "No active Consent to Operate is valid for the listed processor.",
-        data,
-      ),
-    );
+    return flagged("The processor's CTO is expired or inactive.");
   }
 
-  const gstinResult = await verifyGstin(certificate.pwpGstin);
-  if (gstinResult.status.trim().toUpperCase() !== "ACTIVE") {
-    return recordResult(
-      certificate.id,
-      flagged(
-        "GSTIN_INACTIVE",
-        "The processor GSTIN is not active in the GST registration records.",
-        data,
-      ),
-    );
+  const gstin = await verifyGstin(certificate.pwpGstin);
+  if (gstin.status.trim().toUpperCase() !== "ACTIVE") {
+    return flagged("The processor's GSTIN is not active.");
   }
 
   const windowStart = new Date();
@@ -169,15 +103,61 @@ export async function verifyCertificate(
     );
 
   if (capacityCheck.exceedsCapacity) {
-    return recordResult(
-      certificate.id,
-      flagged(
-        "CAPACITY_EXCEEDED",
-        "Certificates issued in the trailing 12 months exceed registered processing capacity.",
-        data,
-      ),
+    return flagged(
+      "Certificates issued in the last 12 months exceed registered capacity.",
     );
   }
 
-  return recordResult(certificate.id, { status: "VERIFIED", data });
+  const duplicateIds = await db
+    .select({ id: certificates.id })
+    .from(certificates)
+    .where(eq(certificates.externalId, certificate.externalId))
+    .limit(2);
+
+  if (duplicateIds.length > 1) {
+    return flagged("The external certificate ID is duplicated.");
+  }
+
+  if (!data) {
+    return flagged("The certificate has no associated PIBO record.");
+  }
+
+  return {
+    entityId: certificate.id,
+    result: { status: "VERIFIED", data },
+  };
+}
+
+async function writeAuditEntry(
+  entityId: string | null,
+  action: string,
+) {
+  await getDb().insert(auditLog).values({
+    entityId,
+    entityTable: "certificates",
+    action,
+    user: null,
+  });
+}
+
+export async function verifyCertificate(
+  certId: string,
+): Promise<VerifyResult> {
+  let evaluation: Evaluation;
+
+  try {
+    evaluation = await evaluateCertificate(certId);
+  } catch (error) {
+    await writeAuditEntry(null, "verification_error");
+    throw error;
+  }
+
+  const { result } = evaluation;
+  const action =
+    result.status === "VERIFIED"
+      ? "verification_verified"
+      : `verification_flagged:${result.reason ?? "unknown"}`;
+
+  await writeAuditEntry(evaluation.entityId, action);
+  return result;
 }
