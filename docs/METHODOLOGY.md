@@ -1,35 +1,26 @@
 # EPR Certificate Verification Methodology v1.0
 
-Certificates are evaluated using these rules:
+1. Verify whether the certificate ID exists in the database.
+   - Data source: `certificates.id`
+2. Verify whether the Plastic Waste Processor (PWP) is active.
+   - Data source: `pwps.status`
+3. Verify whether the Consent to Operate (CTO) has not expired.
+   - Data source: `ctos.expiryDate`, `ctos.status`, and `ctos.pwpId`
+4. Verify whether the PWP GSTIN is active.
+   - Data source: GSTN via GSP wrapper (`gstinapi.com`)
+5. Verify whether issued quantity is within the registered 12-month capacity.
+   - Data source: `certificates.quantity`, `certificates.issueDate`, and `pwps.registeredCapacity`
+6. Verify whether the external certificate ID is unique.
+   - Data source: `certificates.externalId`
 
-1. **Certificate exists** — Confirm the certificate ID resolves to a record.
-   **Data source:** `certificates` table (`id`).
-2. **PWP is active** — Confirm the processor is currently active.
-   **Data source:** `pwps` table (`status`).
-3. **CTO is current** — Confirm the processor's Consent to Operate has not
-   expired.
-   **Data source:** `ctos` table (`status` and `expiryDate`), associated through
-   `pwpId`.
-4. **GSTIN is active** — Check that the processor's GST registration is active.
-   **Data source:** GSTN GSP wrapper API (`gstinapi.com`), using the GSTIN from
-   the `pwps` table.
-5. **Issued quantity is within capacity** — Confirm quantities issued during
-   the trailing 12-month window do not exceed the processor's registered
-   capacity.
-   **Data source:** `certificates` table (`quantity` and `issueDate`) and
-   `pwps` table (`registeredCapacity`).
-6. **No duplicate external ID** — Confirm the external certificate reference is
-   not duplicated.
-   **Data source:** `certificates` table (`externalId`).
+## Retention
 
-## Records and audit trail
+Retain verification records and audit history for 8 years.
 
-- **Retention:** Retain verification records and associated audit history for
-  8 years.
-- **Immutability:** The `auditLog` is append-only. Do not delete audit entries;
-  record edits as new log entries with a timestamp.
+## Immutability
 
-## Legal reference
+The `auditLog` is append-only. No deletion is permitted. Edits must be recorded as a new audit-log entry with a timestamp.
 
-Analogous to audit trail requirement under Rule 3(1), Companies (Accounts)
-Rules, 2014.
+## Legal Reference
+
+Analogous to audit trail requirement under Rule 3(1), Companies (Accounts) Rules, 2014

@@ -1,32 +1,31 @@
 # EPR Verify
 
-Compliance verification engine for India's EPR plastic waste system.
+Compliance verification engine for India's EPR plastic waste system
 
-## Tech stack
+## Tech Stack
 
-Next.js 16, Supabase, Drizzle, Zod, and Cloudflare Pages.
+- Next.js 16
+- Supabase
+- Drizzle
+- Zod
+- Cloudflare Pages
 
-## Quick start
+## Quick Start
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). For authenticated and
-database-backed features, copy `.env.example` to `.env.local` and configure
-your Supabase, database, and GSP settings.
+Open `localhost:3000`
 
 ## Architecture
 
 ```text
-+-------------------+       +-------------------+       +-------------------+
-|     Ingestion     | ----> |       Ledger      | ----> |     Consumer      |
-| Certificate data  |       | Verification and  |       | /check, QR, and   |
-| and GSP checks    |       | append-only audit |       | PIBO dashboard    |
-+-------------------+       +-------------------+       +-------------------+
+Ingestion → Ledger → Consumer
 ```
 
 ## License
 
-Public application code: MIT. Verification engine: proprietary.
+- MIT (public)
+- Proprietary (verification engine)
