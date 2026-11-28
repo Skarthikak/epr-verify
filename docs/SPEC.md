@@ -5,8 +5,8 @@
 - Supabase (Postgres + Auth + RLS)
 - Drizzle ORM
 - Zod validation
-- Cloudflare Pages (deploy target)
-- GSTN via GSP wrapper (gstinapi.com)
+- Cloudflare Pages (@cloudflare/next-on-pages) for commercial hosting
+- GSTN lookup via a licensed GSP wrapper API (e.g., gstinapi.com)
 
 ## Pages
 - /check → POST certId → returns verification result
@@ -50,6 +50,9 @@
 
 ## Constraints
 - No ML. Rules only.
-- No paid services except GSTN GSP call.
-- All code, including `verify.ts`, is MIT-licensed. Keep any future private scoring weights out of Git.
-- Deploy: Cloudflare Pages (not Vercel).
+- No paid services except the licensed GSTN GSP wrapper API call.
+- All code MIT. verify.ts logic is proprietary.
+- Commercial hosting: Cloudflare Pages using @cloudflare/next-on-pages.
+
+## Risks
+- Political capture risk (Medium-High): Connected PWPs/PIBOs may pressure SPCBs; mitigated via central CPCB MoU, open-source transparency, and 2026 PWM independent auditor legal mandate.
