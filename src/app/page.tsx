@@ -3,21 +3,25 @@ import Link from "next/link";
 export default function HomePage() {
   return (
     <main className="min-h-screen bg-zinc-50 text-zinc-900">
-      <div className="bg-emerald-950 text-emerald-100 text-xs sm:text-sm py-2.5 px-4 text-center font-medium">
-        6-Point Automated Verification Engine &bull; Aligned with PWM Rules 2026 Amendment
+      <div className="flex items-center justify-center gap-2 bg-emerald-950 text-emerald-100 text-xs sm:text-sm py-2.5 px-4 text-center font-medium">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-800 px-2 py-0.5 text-[10px] font-bold tracking-wider text-emerald-100">
+          <span className="size-1.5 rounded-full bg-emerald-300" aria-hidden="true" />
+          LIVE
+        </span>
+        <span>6-Point Automated Verification Engine &bull; Aligned with PWM Rules 2026 Amendment</span>
       </div>
 
       <div className="max-w-5xl mx-auto px-6 py-16">
         <header className="max-w-3xl space-y-4">
           <span className="inline-block rounded-full bg-emerald-100 text-emerald-800 px-3 py-1 text-xs font-semibold tracking-wide uppercase">
-            EPR Verify &bull; Compliance Ledger
+            EPR Verify &bull; Live B2B Compliance Infrastructure
           </span>
           <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-zinc-950">
-            Verifiable EPR Compliance for India&apos;s Plastic Ecosystem
+            EPR compliance infrastructure for India&apos;s plastic ecosystem
           </h1>
           <p className="text-lg text-zinc-600 leading-relaxed">
-            Every plastic package in India will carry a QR code by law. We make that QR code mean
-            something&mdash;for the consumer, for the regulator, and for the court.
+            Verify certificates, track producer obligations, and surface recycler capacity through
+            one operational platform for auditors, brands, and plastic recyclers.
           </p>
         </header>
 
@@ -27,10 +31,10 @@ export default function HomePage() {
             className="group rounded-xl border border-zinc-200 bg-white p-6 shadow-sm hover:border-emerald-600 transition"
           >
             <div className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
-              Auditors &amp; Consultancies
+              For Independent Auditors &amp; Consultancies
             </div>
             <h2 className="mt-2 text-xl font-bold text-zinc-900 group-hover:text-emerald-700">
-              Certificate Due Diligence
+              Batch &amp; Single Certificate Due Diligence
             </h2>
             <p className="mt-2 text-sm text-zinc-600 leading-relaxed">
               Single and batch CSV lookup across CPCB registry, SPCB CTO validity, GSTIN status, and
@@ -46,10 +50,10 @@ export default function HomePage() {
             className="group rounded-xl border border-zinc-200 bg-white p-6 shadow-sm hover:border-emerald-600 transition"
           >
             <div className="text-xs font-semibold uppercase tracking-wider text-blue-700">
-              Retail &amp; FMCG Brands (PIBOs)
+              For Retail &amp; FMCG Brands (PIBOs)
             </div>
             <h2 className="mt-2 text-xl font-bold text-zinc-900 group-hover:text-blue-700">
-              Compliance &amp; Rule 11A QR
+              Live Target Gap, Compensation Risk &amp; Rule 11A QR Codes
             </h2>
             <p className="mt-2 text-sm text-zinc-600 leading-relaxed">
               Track category-wise EPR targets vs. verified credits held, monitor environmental
@@ -65,10 +69,10 @@ export default function HomePage() {
             className="group rounded-xl border border-zinc-200 bg-white p-6 shadow-sm hover:border-emerald-600 transition"
           >
             <div className="text-xs font-semibold uppercase tracking-wider text-amber-700">
-              Plastic Recyclers (PWPs)
+              For Plastic Recyclers (PWPs)
             </div>
             <h2 className="mt-2 text-xl font-bold text-zinc-900 group-hover:text-amber-700">
-              Verified Capacity Passport
+              Verified Capacity Passport &amp; CTO Status
             </h2>
             <p className="mt-2 text-sm text-zinc-600 leading-relaxed">
               Demonstrate active SPCB CTO status, clean GSTIN standing, and verified capacity
