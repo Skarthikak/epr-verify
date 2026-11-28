@@ -1,40 +1,64 @@
 # EPR Verify
 
-**The living compliance ledger and Rule 11A QR verification infrastructure for India's plastic waste EPR ecosystem.**
+Every plastic package in India will carry a QR code by law. We make that QR code mean something — for the consumer, for the regulator, and for the court.
 
-## The Problem
+[![Next.js 16](https://img.shields.io/badge/Next.js-16-black?logo=nextdotjs)](https://nextjs.org/)
+[![Supabase](https://img.shields.io/badge/Supabase-Postgres%20%7C%20Auth%20%7C%20RLS-3FCF8E?logo=supabase&logoColor=white)](https://supabase.com/)
+[![Drizzle ORM](https://img.shields.io/badge/Drizzle-ORM-C5F74F)](https://orm.drizzle.team/)
+[![Cloudflare Pages](https://img.shields.io/badge/Cloudflare-Pages-F38020?logo=cloudflare&logoColor=white)](https://pages.cloudflare.com/)
+[![License](https://img.shields.io/badge/License-MIT%20%7C%20Proprietary-blue)](#open-core-licensing)
 
-Plastic Waste EPR certificate systems face persistent trust gaps: fake or duplicated certificates can circulate, regulatory portals remain vulnerable to inconsistent or incomplete records, and compliance review is often desk-based rather than independently and continuously verified. Beginning in 2026, the PWM framework's independent auditor mandate increases the need for reliable evidence, transparent verification, and tamper-evident audit trails.
+## 3-Layer Product Architecture
 
-EPR Verify addresses these gaps by combining automated data checks, an append-only compliance ledger, and public QR-based certificate verification.
+```mermaid
+graph TD
+    L1["Layer 1: Data Ingestion & Verification Engine"]
+    L2["Layer 2: Immutable Compliance Ledger"]
+    L3["Layer 3: Rule 11A Consumer QR & Public Trust"]
 
-## 3-Layer Architecture
+    L1 --> L2
+    L2 --> L3
 
-```text
-+---------------------------------------------------------------------+
-| LAYER 1                                                            |
-| Data Ingestion & Verification Engine                               |
-| - CPCB / SPCB / GSTN records                                       |
-| - Certificate, PWP, CTO, GSTIN, capacity, and duplicate checks     |
-+-------------------------------+-------------------------------------+
-                                |
-                                v
-+---------------------------------------------------------------------+
-| LAYER 2                                                            |
-| Immutable Compliance Ledger                                        |
-| - Append-only audit_log                                            |
-| - 8-year record retention                                          |
-+-------------------------------+-------------------------------------+
-                                |
-                                v
-+---------------------------------------------------------------------+
-| LAYER 3                                                            |
-| Rule 11A Consumer QR & Public Trust                                |
-| - Public verification page                                         |
-| - QR-backed certificate status                                     |
-| - Traceable, read-only compliance information                      |
-+---------------------------------------------------------------------+
+    L1 -->|CPCB, SPCB, GSTN, certificate records| CHECKS["Six automated checks"]
+    CHECKS --> L2
+    L3 --> QR["Public QR verification and resolution"]
 ```
+
+## 6-Step Certificate Verification Pipeline
+
+```mermaid
+flowchart LR
+    A["Input Cert ID"] --> B["Registry"]
+    B --> C["PWP Status"]
+    C --> D["SPCB CTO"]
+    D --> E["GSTN"]
+    E --> F["12-Mo Capacity"]
+    F --> G["Duplicate Check"]
+    G --> H["VERIFIED / FLAGGED"]
+    H --> I["Append-Only Audit Log"]
+```
+
+The complete rule order is documented in [docs/METHODOLOGY.md](docs/METHODOLOGY.md).
+
+## Product Modules & Capabilities
+
+| Module | Capability |
+|---|---|
+| [`/check`](src/app/check/page.tsx) | Certificate lookup and immediate verification result |
+| [`/dashboard`](src/app/dashboard/page.tsx) | PIBO compliance ledger and role-scoped operational view |
+| [`/qr/[id]`](src/app/qr/) | Rule 11A consumer resolution and public certificate trust page |
+| [`/api/verify`](src/app/api/verify/route.ts) | Verification engine API for ordered automated checks |
+
+## 6-Tier Role-Based Access Matrix
+
+| Role | Certificate Status | PWP / CTO Records | PIBO Compliance Data | Audit Log | Public QR |
+|---|---|---|---|---|---|
+| **Public** | Limited public status | No | No | No | Read only |
+| **PIBO** | Own certificates | Related PWP evidence, when authorized | Own data only | Own verification history | Resolution only |
+| **PWP** | Own certificates | Own PWP and CTO records | Related PIBO relationships | Own verification history | Resolution only |
+| **SPCB** | State-level certificates | State PWP / CTO records | State-level compliance view | State audit entries | Resolution only |
+| **CPCB** | National certificate registry | PWP / CTO oversight | National compliance view | Full audit log | Resolution only |
+| **NGT / Courts** | Evidence-backed certificate status | Submitted regulatory evidence | As admitted for proceedings | Evidentiary audit export | Resolution only |
 
 ## Tech Stack
 
@@ -45,37 +69,46 @@ EPR Verify addresses these gaps by combining automated data checks, an append-on
 | Data and Identity | Supabase (Postgres + Auth + RLS) |
 | Database Access | Drizzle ORM |
 | Validation | Zod |
-| Commercial Hosting | Cloudflare Pages |
-| GSTIN Lookup | GSTN via GSP wrapper |
+| Commercial Hosting | Cloudflare Pages (`@cloudflare/next-on-pages`) |
+| GSTIN Lookup | Licensed GSTN GSP wrapper API |
 
-## Repository Structure
+## Project Structure
 
 ```text
-src/app/check/
-src/app/dashboard/
-src/app/qr/[id]/
-src/app/api/verify/
-src/lib/verify.ts
-docs/METHODOLOGY.md
-supabase/migrations/
+src/app/check/             Certificate lookup interface
+src/app/dashboard/         PIBO compliance dashboard
+src/app/qr/[id]/           Public QR verification page
+src/app/api/verify/        Verification API route
+src/lib/verify.ts          Verification engine
+docs/SPEC.md               Build specification
+docs/METHODOLOGY.md        Certificate verification methodology
+docs/STRATEGY.md           Business and GTM playbook
+supabase/migrations/       Database migrations
 ```
 
-## Quick Start
+## 5-Minute Quick Start
 
 ```bash
+cd epr-verify
 npm install
 cp .env.example .env.local
 npx drizzle-kit push
 npm run dev
 ```
 
-The verification application should then be available on the local Next.js development URL.
+Open `http://localhost:3000`.
 
-## Verification and Records
+## Documentation Index
 
-The automated methodology is documented in [docs/METHODOLOGY.md](docs/METHODOLOGY.md). It defines the ordered registry, authorization, CTO, GSTIN, capacity, and duplicate checks, together with record-retention and audit-log requirements.
+- [Build Specification](docs/SPEC.md)
+- [Verification Methodology](docs/METHODOLOGY.md)
+- [Business & GTM Playbook](docs/STRATEGY.md)
 
-## Visibility & License
+## Open-Core Licensing
 
-- **MIT:** Public application, database schema, and documentation.
-- **Proprietary:** Verification scoring, anomaly rules, and risk-classification logic.
+| Public | Proprietary |
+|---|---|
+| Public Next.js application | Verification scoring and weighting |
+| Database schema and migrations | Anomaly detection rules |
+| Documentation and methodology | Risk-classification logic |
+| MIT license | Proprietary license and private deployment |
