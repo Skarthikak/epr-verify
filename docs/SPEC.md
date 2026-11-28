@@ -54,5 +54,3 @@
 - All code MIT. verify.ts logic is proprietary.
 - Commercial hosting: Cloudflare Pages using @cloudflare/next-on-pages.
 
-## Risks
-- Political capture risk (Medium-High): Connected PWPs/PIBOs may pressure SPCBs; mitigated via central CPCB MoU, open-source transparency, and 2026 PWM independent auditor legal mandate.
