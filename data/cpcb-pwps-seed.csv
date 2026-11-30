@@ -1,0 +1,6 @@
+cert_id,pwp_name,location,state,registered_capacity_tpa,source_document,audit_status,notes
+CPCB-PUB-TN-50000,UltraTech Cement Ltd (Reddipalayam Cement Works),Ariyalur 621704,Tamil Nadu,50000,CPCB PDF_III_merged.pdf,VERIFIED,Cement kiln co-processing unit (Cat I/II)
+CPCB-PUB-TN-1313,M/s. J.H.A Industries,Melapalayam Tirunelveli 627005,Tamil Nadu,2400,CPCB direction_pwp_registration.pdf (S.No 1313),VERIFIED,Registered Tamil Nadu PWP
+CPCB-PUB-TN-556,K.K. Plastic Waste Management Limited,Bengaluru / Tamil Nadu Circle,Tamil Nadu,1200,CPCB Public PWP Registry (1200 TPA),FLAGGED_CAPACITY,Registered capacity is 1200 TPA; batch claim exceeds annual ceiling
+CPCB-PUB-MH-665,M/s. Shakti Plastic Industries (Public 2024 Direction Case),Vill-Nandgaon Palghar,Maharashtra,24000,MPCB/CPCB Direction dt. 18.06.2024 (PR-31-MAH-07-AAMFS7839M-23),FLAGGED_INVOICE_GAP,Historical CPCB public direction: 698 portal entries vs only 2 uploaded invoices
+TEST-SYNTHETIC-POWER-01,Synthetic Benchmark Unit A (Demo),Chennai,Tamil Nadu,8000,EPR Verify Synthetic Test Suite,FLAGGED_POWER,Simulated check: 500 MT claimed on 14000 kWh/mo power bill (28 kWh/MT)

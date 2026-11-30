@@ -1,5 +1,6 @@
 import { and, eq, gte, lte, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
+import { DEMO_RECORDS } from "@/lib/demo-samples";
 import { verifyGstin } from "@/lib/gstn";
 import { auditLog, certificates, ctos, pibos, pwps } from "@/lib/schema";
 
@@ -14,121 +15,42 @@ type Evaluation = {
   result: VerifyResult;
 };
 
-type DemoCertificate = {
-  certId: string;
-  entityId: string;
-  piboName: string;
-  pwpName: string;
-  pwpGstin: string;
-  pwpActive: boolean;
-  ctoActive: boolean;
-  ctoExpiry: string;
-  gstinActive: boolean;
-  issuedQuantity: number;
-  registeredCapacity: number;
-  recycledContent: number;
-};
-
-const demoCertificates: DemoCertificate[] = [
-  {
-    certId: "CPCB-EPR-2026-VALID01",
-    entityId: "demo-valid-certificate",
-    piboName: "Unilever India Limited",
-    pwpName: "GreenCycle Polymers Pvt Ltd",
-    pwpGstin: "27AABCG1234F1Z5",
-    pwpActive: true,
-    ctoActive: true,
-    ctoExpiry: "2028-03-31",
-    gstinActive: true,
-    issuedQuantity: 4200,
-    registeredCapacity: 10000,
-    recycledContent: 45,
-  },
-  {
-    certId: "CPCB-EPR-2026-FAKE02",
-    entityId: "demo-expired-cto-certificate",
-    piboName: "Hindustan Consumer Products",
-    pwpName: "RapidWaste Processors Pvt Ltd",
-    pwpGstin: "27AABRR5678G1Z2",
-    pwpActive: true,
-    ctoActive: false,
-    ctoExpiry: "2025-09-30",
-    gstinActive: true,
-    issuedQuantity: 1500,
-    registeredCapacity: 5000,
-    recycledContent: 30,
-  },
-  {
-    certId: "CPCB-EPR-2026-OVER03",
-    entityId: "demo-overcapacity-certificate",
-    piboName: "BlueStar Packaging India",
-    pwpName: "MetroRecycle Solutions Pvt Ltd",
-    pwpGstin: "27AABMR9012H1Z3",
-    pwpActive: true,
-    ctoActive: true,
-    ctoExpiry: "2027-12-31",
-    gstinActive: true,
-    issuedQuantity: 11000,
-    registeredCapacity: 10000,
-    recycledContent: 38,
-  },
-];
-
-const demoExternalIdLedger = demoCertificates.map(({ certId }) => certId);
 const demoAuditLog: Array<{ entityId: string | null; action: string }> = [];
 
 async function evaluateDemoCertificate(certId: string): Promise<Evaluation> {
-  const certificate = demoCertificates.find(
-    (candidate) => candidate.certId === certId,
-  );
+  const certificate = DEMO_RECORDS[certId.toUpperCase()];
 
   if (!certificate) {
     return {
       entityId: null,
-      result: { status: "FLAGGED", reason: "Certificate not found." },
+      result: { status: "FLAGGED", reason: "CERT_NOT_FOUND" },
     };
   }
 
-  const demoData = {
-    piboName: certificate.piboName,
-    pwpName: certificate.pwpName,
-    pwpGstin: certificate.pwpGstin,
-    ctoExpiry: certificate.ctoExpiry,
-    issuedQuantity: certificate.issuedQuantity,
-    registeredCapacity: certificate.registeredCapacity,
-    recycledContent: certificate.recycledContent,
-  };
   const flagged = (reason: string): Evaluation => ({
-    entityId: certificate.entityId,
-    result: { status: "FLAGGED", reason, data: demoData },
+    entityId: certificate.certId,
+    result: { status: "FLAGGED", reason, data: certificate },
   });
 
-  if (!certificate.pwpActive) {
-    return flagged("The processor is not active.");
-  }
-
-  if (!certificate.ctoActive) {
+  if (certificate.ctoStatus !== "ACTIVE") {
     return flagged("CTO_EXPIRED");
   }
 
-  if (!certificate.gstinActive) {
-    return flagged("The processor's GSTIN is not active.");
+  if (certificate.gstStatus !== "ACTIVE") {
+    return flagged("GSTIN_INACTIVE");
   }
 
-  if (certificate.issuedQuantity > certificate.registeredCapacity) {
+  if (certificate.issuedLast12MonthsMT > certificate.registeredCapacityMT) {
     return flagged("CAPACITY_EXCEEDED");
   }
 
-  const duplicateCount = demoExternalIdLedger.filter(
-    (externalId) => externalId === certificate.certId,
-  ).length;
-  if (duplicateCount > 1) {
-    return flagged("The external certificate ID is duplicated.");
+  if (certificate.monthlyPowerKwh / certificate.claimedBatchMT < 350) {
+    return flagged("POWER_CONSUMPTION_ANOMALY");
   }
 
   return {
-    entityId: certificate.entityId,
-    result: { status: "VERIFIED", data: demoData },
+    entityId: certificate.certId,
+    result: { status: "VERIFIED", data: certificate },
   };
 }
 

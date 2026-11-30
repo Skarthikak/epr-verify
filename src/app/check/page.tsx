@@ -40,9 +40,10 @@ export default function CheckPage() {
   const [batchTimestamp, setBatchTimestamp] = useState<string | null>(null);
 
   const sampleCertificates = [
-    ["Try Valid Cert", "CPCB-EPR-2026-VALID01"],
-    ["Try Expired CTO", "CPCB-EPR-2026-FAKE02"],
-    ["Try Capacity Fraud", "CPCB-EPR-2026-OVER03"],
+    ["UltraTech Ariyalur (50,000 TPA)", "CPCB-PUB-TN-50000"],
+    ["J.H.A Industries Tirunelveli", "CPCB-PUB-TN-1313"],
+    ["K.K. Plastic (1,200 TPA Cap)", "CPCB-PUB-TN-556"],
+    ["Shakti Plastic (2024 MPCB Case)", "CPCB-PUB-MH-665"],
   ] as const;
 
   function fillSampleCertificate(certId: string) {
@@ -96,7 +97,14 @@ export default function CheckPage() {
     result: VerificationResult,
     key: "pwpName" | "ctoExpiry" | "pwpGstin" | "issuedQuantity" | "registeredCapacity",
   ): string | null {
-    const value = result.data?.[key];
+    const recordKey = {
+      pwpName: "pwpName",
+      ctoExpiry: "ctoExpiry",
+      pwpGstin: "gstStatus",
+      issuedQuantity: "issuedLast12MonthsMT",
+      registeredCapacity: "registeredCapacityMT",
+    }[key];
+    const value = result.data?.[key] ?? result.data?.[recordKey];
     return typeof value === "string" || typeof value === "number"
       ? String(value)
       : null;
@@ -394,6 +402,13 @@ export default function CheckPage() {
               Paste up to 25 IDs separated by commas or newlines, or upload a CSV
               with a <code>cert_id</code> column.
             </p>
+            <a
+              href="/sample-audit-batch.csv"
+              download
+              className="mt-3 inline-block text-sm font-semibold text-emerald-800 underline underline-offset-2 hover:text-emerald-950"
+            >
+              Download Fact-Checked CPCB Batch (.csv)
+            </a>
 
             <div className="mt-6 grid gap-4 md:grid-cols-[1fr_220px]">
               <div>

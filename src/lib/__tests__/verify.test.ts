@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { getDbMock, verifyGstinMock } = vi.hoisted(() => ({
   getDbMock: vi.fn(),
@@ -9,6 +9,7 @@ vi.mock("@/lib/db", () => ({ getDb: getDbMock }));
 vi.mock("@/lib/gstn", () => ({ verifyGstin: verifyGstinMock }));
 
 import { verifyCertificate } from "@/lib/verify";
+import { DEMO_RECORDS } from "@/lib/demo-samples";
 
 type SelectQuery = {
   from: () => SelectQuery;
@@ -73,6 +74,75 @@ describe("verifyCertificate flagged paths", () => {
     await expect(verifyCertificate("MISSING")).resolves.toMatchObject({
       status: "FLAGGED",
       reason: "Certificate not found.",
+    });
+  });
+
+  describe("verifyCertificate demo mode", () => {
+    beforeEach(() => {
+      vi.stubEnv("NODE_ENV", "development");
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("looks up certificate IDs case-insensitively and returns the full record", async () => {
+      await expect(verifyCertificate("cpcb-pub-tn-50000")).resolves.toMatchObject({
+        status: "VERIFIED",
+        data: {
+          registrationRef: "CPCB Public Registry (PDF_III_merged.pdf)",
+          dataSource: "CPCB Official PWP Directory (50,000 TPA Co-processor)",
+        },
+      });
+    });
+
+    it("flags unknown certificate IDs", async () => {
+      await expect(verifyCertificate("UNKNOWN-CERT")).resolves.toMatchObject({
+        status: "FLAGGED",
+        reason: "CERT_NOT_FOUND",
+      });
+    });
+
+    it("includes the CTO expiry and invoice audit note for expired records", async () => {
+      await expect(verifyCertificate("CPCB-PUB-MH-665")).resolves.toMatchObject({
+        status: "FLAGGED",
+        reason: "CTO_EXPIRED",
+        data: {
+          ctoExpiry: "2026-08-31",
+          invoiceAuditNote:
+            "Public MPCB/CPCB Direction (18.06.2024): 698 portal sale entries vs. 2 uploaded invoices",
+        },
+      });
+    });
+
+    it("flags records with an inactive GST status", async () => {
+      const record = DEMO_RECORDS["CPCB-PUB-TN-50000"];
+      const originalStatus = record.gstStatus;
+      record.gstStatus = "SUSPENDED";
+
+      try {
+        await expect(
+          verifyCertificate("CPCB-PUB-TN-50000"),
+        ).resolves.toMatchObject({
+          status: "FLAGGED",
+          reason: "GSTIN_INACTIVE",
+        });
+      } finally {
+        record.gstStatus = originalStatus;
+      }
+    });
+
+    it("flags capacity and power anomalies", async () => {
+      await expect(verifyCertificate("CPCB-PUB-TN-556")).resolves.toMatchObject({
+        status: "FLAGGED",
+        reason: "CAPACITY_EXCEEDED",
+      });
+      await expect(
+        verifyCertificate("TEST-SYNTHETIC-POWER-01"),
+      ).resolves.toMatchObject({
+        status: "FLAGGED",
+        reason: "POWER_CONSUMPTION_ANOMALY",
+      });
     });
   });
 
