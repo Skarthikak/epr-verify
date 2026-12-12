@@ -1,179 +1,149 @@
+---
+
 # EPR Verify
 
-An automated plastic EPR certificate verification platform for consumers, PIBOs, PWPs, and regulators in India's Rule 11A context.
+**Open an EPR QR link or certificate ID. Get a clear verdict—VERIFIED,
+FLAGGED, or UNAVAILABLE—based on the records this deployment can access.**
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Next.js](https://img.shields.io/badge/Next.js-15.5.29-black?logo=nextdotjs)](https://nextjs.org/) [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue?logo=typescript)](https://www.typescriptlang.org/) [![Vercel](https://img.shields.io/badge/Vercel-Live-black?logo=vercel)](https://instant-indigo-m6fni1y.tmp.now) [![Tests](https://img.shields.io/badge/Tests-Vitest-green?logo=vitest)](#tests)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Next.js 15](https://img.shields.io/badge/Next.js-15-black.svg)](https://nextjs.org/)
+[![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-blue.svg)](https://www.typescriptlang.org/)
+[![Tests: 22 passing](https://img.shields.io/badge/Tests-22%20passing-green.svg)](#deep-dive)
+[![Live Demo](https://img.shields.io/badge/Live-Demo-brightgreen.svg)](https://epr-verify.vercel.app)
 
-## Problem → Solution
+> **Live demo:** [epr-verify.vercel.app](https://epr-verify.vercel.app) ·
+> [Try a certificate check](https://epr-verify.vercel.app/check)
 
-Plastic EPR certificates are difficult for consumers and regulators to verify independently.  
-EPR Verify runs a six-check automated verification engine and returns an evidence-backed `VERIFIED` or `FLAGGED` verdict with an audit entry.
+## 30 Seconds
 
-## Architecture
+India's plastic-packaging EPR system relies on certificates to record recycling
+obligations and claims. A QR code can point to a certificate—but it cannot, by
+itself, establish that the certificate is valid or that recycling took place.
 
-```mermaid
-graph LR
-  A[Consumer QR] --> B[/check]
-  B --> C[Verify Engine]
-  C --> D[6 Checks]
-  D --> E[CPCB Registry]
-  D --> F[SPCB State]
-  D --> G[GSTN]
-  D --> H[PWP Capacity]
-  D --> I[Duplication]
-  C --> J[Verdict: VERIFIED / FLAGGED]
-  J --> K[Audit Log]
-```
+EPR Verify checks a certificate against the records and evidence configured for
+the deployment, then returns **VERIFIED**, **FLAGGED**, or **UNAVAILABLE**.
+Reviewers can see the reason and the checks that ran instead of relying on the
+QR code alone.
 
-## Verification Pipeline
-
-1. Resolve the certificate by external ID.
-2. Confirm the PWP exists and is active.
-3. Confirm an active, current SPCB CTO.
-4. Confirm the PWP GSTIN status.
-5. Check certificate issuance against the trailing 12-month PWP capacity.
-6. Detect duplicate external certificate IDs.
-
-Each result is appended to the audit log. Demo records use `DATA_MODE=mock`; database-backed verification uses Drizzle/Postgres when `DATABASE_URL` is configured.
-
-## Routes
-
-| Route | Purpose |
+| Review question | What EPR Verify checks |
 |---|---|
-| [`/`](src/app/page.tsx) | Product entry point and role selection |
-| [`/check`](src/app/check/page.tsx) | Single and batch certificate verification |
-| [`/dashboard`](src/app/dashboard/page.tsx) | PIBO EPR targets, credit gaps, compensation exposure, and Rule 11A QR |
-| [`/recycler-passport`](src/app/recycler-passport/page.tsx) | PWP capacity, CTO validity, GSTIN status, and issuance ledger |
-| [`/login`](src/app/login/page.tsx) | Supabase sign-in |
-| [`/qr/[id]`](src/app/qr/[id]/page.tsx) | Public Rule 11A certificate resolution |
-| [`/api/verify`](src/app/api/verify/route.ts) | Certificate verification API |
-| [`/api/auth/sign-in`](src/app/api/auth/sign-in/route.ts) | Sign-in API |
-| [`/api/auth/sign-out`](src/app/api/auth/sign-out/route.ts) | Sign-out API |
+| Does the certificate resolve? | Certificate record and duplicate ID |
+| Is the processor eligible? | Registration, consent-to-operate status, and GSTIN |
+| Does the claim fit the available records? | Issued quantity against registered capacity |
+| Are there signs that need investigation? | Seven additional consistency, capacity, behavioral, transfer, invoice, and CTO signals |
+| Can the review be traced? | Recorded verification events and hash-linked audit entries |
 
-## Tech Stack
+**Try the demo:** the sample IDs `CPCB-PUB-TN-50000` and
+`CPCB-PUB-TN-556` demonstrate a passing example and a capacity flag. These are
+demo fixtures, not live CPCB certificate lookups.
 
-| Area | Technology |
-|---|---|
-| Application | Next.js 15.5.29 App Router, React 19 |
-| Language | Strict TypeScript 5 |
-| Styling | Tailwind CSS 4 |
-| UI primitives | Local Card, Table, and Badge components |
-| Database | Supabase Postgres |
-| ORM / migrations | Drizzle ORM 0.45.4 and Drizzle Kit |
-| Validation | Zod 4 |
-| Auth | Supabase SSR |
-| Tests | Vitest 3 |
-| Deployment | Vercel; OpenNext for Cloudflare |
-
-## Project Structure
+## The EPR Verify Seal
 
 ```text
-src/app/                  Routes and API handlers
-src/components/ui/        Shared UI primitives
-src/lib/adapters/         Mock and real verification adapters
-src/lib/security/         Audit logging and rate limiting
-src/lib/supabase/         Browser, server, and admin clients
-src/lib/verify/           Verification engine and six checks
-src/schemas/              Zod request schemas
-src/types/                Shared verification types
-src/lib/schema.ts         Drizzle database schema
-supabase/migrations/      Supabase/Postgres migrations
-supabase/tests/           Database security tests
-scripts/                  Local database security setup
-docs/                     Methodology and product specifications
+       .----------------------.
+      /       EPR VERIFY       \
+     |                          |
+     |       [ VERIFIED ]       |
+     |                          |
+     |    Checks:  available    |
+     |    Record:  reviewed     |
+      \________________________/
 ```
 
-## Local Development
+The seal is a product illustration, not an official CPCB mark or proof of
+physical recycling. A **VERIFIED** result means the required checks passed
+against the configured data; it is not a regulator's endorsement.
 
-Requirements: Node.js 20+, Docker, and npm.
+## How It Works
 
-```bash
-npm install
-cp .env.example .env.local
-npx supabase start
-npx drizzle-kit push
-npm run dev
+```mermaid
+flowchart LR
+  A[Certificate QR link or ID] --> B[Verification service]
+  B --> C[Configured certificate and processor records]
+  C --> D[6 core checks]
+  D --> E[7 advanced evidence signals]
+  E --> F{Result}
+  F -->|Checks pass| G[VERIFIED]
+  F -->|A check fails| H[FLAGGED with reason]
+  F -->|Evidence unavailable| I[UNAVAILABLE]
+  B --> J[Recorded verification and audit trail]
+  K[GSTIN provider] --> D
+  L[Invoice, transfer, CTO and behavioral evidence] --> E
 ```
 
-To use the standalone Docker Postgres instead:
+The six core checks cover certificate registration, processor registration,
+state consent, GSTIN status, annual capacity, and duplicate certificate IDs.
+Seven advanced signals examine capacity plausibility, behavioral patterns,
+network patterns, invoice references, cross-source consistency, transfers, and
+the CTO chain.
 
-```bash
-docker compose up -d postgres
-npm run db:push
-npm run db:secure-local
-npm run dev
-```
+Not every signal can run for every certificate. The network signal is batch
+only, and checks return **UNAVAILABLE** when required evidence is missing.
 
-## Environment
+## What the Verdict Means
 
-| Variable | Purpose |
+| Result | Meaning |
 |---|---|
-| `DATABASE_URL` | Postgres/Drizzle connection |
-| `DATABASE_SSL` | Enable SSL for Postgres |
-| `NEXT_PUBLIC_SUPABASE_URL` | Public Supabase API URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public Supabase anon key |
-| `SUPABASE_SERVICE_ROLE_KEY` | Server-only Supabase service key |
-| `DATA_MODE` | `mock` or database-backed behavior |
-| `APP_ORIGIN` | Allowed application origin |
-| `GSP_API_KEY` | Optional GSTN GSP API credential |
-| `GSP_BASE_URL` | GSTN GSP API base URL |
+| **VERIFIED** | Required checks passed against the records available to this deployment. |
+| **FLAGGED** | A check found a mismatch, failed condition, or anomaly that merits review. |
+| **UNAVAILABLE** | The service could not complete a required check or the evidence was not available. |
 
-Never expose `SUPABASE_SERVICE_ROLE_KEY` through a `NEXT_PUBLIC_` variable.
+EPR Verify supports screening and review. It does **not** independently witness
+recycling, certify a certificate as legally valid, or claim that its output is
+court-admissible. A reviewer should investigate flagged results and verify
+underlying records with the relevant authorities.
 
-## Commands
+## Deep Dive
 
-| Command | Purpose |
-|---|---|
-| `npm run dev` | Start the Next.js development server |
-| `npm run build` | Create a production build |
-| `npm run test` | Run Vitest tests |
-| `npm run lint` | Run ESLint |
-| `npm run typecheck` | Run TypeScript checking |
-| `npm run db:push` | Push the Drizzle schema |
-| `npm run db:generate` | Generate Drizzle migrations |
-| `npm run cf:build` | Build with OpenNext for Cloudflare |
+### Evidence and auditability
 
-## Tests
+The verification flow records results and can append audit entries to the
+configured database. Audit entries are linked with SHA-256 hashes. Batch
+results also show a digest for each result. These controls help reviewers trace
+changes; they do not prove that source data was authentic when entered.
 
-```bash
-npm run test
-```
+### Architecture
 
-The suite covers certificate verdict paths, demo sample lookup, API schemas, and database rate limiting.
+- **Experience:** certificate check, batch review, public QR-resolution route,
+  PIBO dashboard, and recycler passport.
+- **Verification:** six core checks plus seven advanced signal families.
+- **Evidence:** configured certificate, processor, consent, GSTIN, invoice,
+  transfer, and behavioral records.
+- **Persistence:** PostgreSQL via Drizzle; Supabase services are available for
+  authentication and hosted database workflows.
+- **Controls:** request validation, rate limiting, and hash-linked audit
+  entries.
 
-## Deployment
+### Current boundaries
 
-Vercel: [live temporary deployment](https://instant-indigo-m6fni1y.tmp.now)
+- The public demo uses sample fixtures. It is not connected to a live CPCB
+  certificate registry.
+- Database-backed results depend on the records supplied to the deployment;
+  incomplete or stale records can limit the verdict.
+- Live GSTIN verification uses a configured third-party provider. Provider
+  access and availability are separate from EPR certificate verification; it
+  requires `gstn_live` mode and the server-side `GSTIN_API_KEY`.
+- No published benchmark establishes a 4-second single check or a 12-minute
+  50,000-certificate batch. Performance depends on data sources and deployment.
 
-```bash
-npx vercel login
-npx vercel --prod
-```
+### For engineering teams
 
-Cloudflare/OpenNext:
+The application uses Next.js 15, React 19, strict TypeScript, PostgreSQL,
+Drizzle, and Vitest. The API accepts certificate verification requests; the
+`/check` experience supports single and batch review. The suite currently has
+**22 passing tests**.
 
-```bash
-npm run cf:build
-npx wrangler deploy
-```
+For implementation details, see the
+[verification methodology](docs/METHODOLOGY.md),
+[product specification](docs/SPEC.md), and
+[API route](src/app/api/verify/route.ts).
 
-Configure the environment variables listed above in the target platform.
+## Next Step
 
-## Security
-
-- Supabase RLS and authenticated role scoping
-- Append-only audit table
-- SHA-256 audit-chain support
-- Per-IP rate limiting
-- Zod request validation
-- Generic client-facing API errors
-
-## Documentation
-
-- [Verification methodology](docs/METHODOLOGY.md)
-- [Build specification](docs/SPEC.md)
-- [Strategy](docs/STRATEGY.md)
+To evaluate certificate-level accuracy beyond the fixtures, provide real EPR
+certificate IDs and authoritative source records for a controlled validation
+pilot. Start with a small set of known-valid, expired, and disputed examples.
 
 ## License
 
-[MIT License](LICENSE).
+[MIT](LICENSE)
