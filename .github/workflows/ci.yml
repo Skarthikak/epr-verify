@@ -14,6 +14,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - run: npm install --global npm@11
       - run: npm ci
       - run: npx tsc --noEmit
       - run: npm run lint
@@ -30,5 +31,6 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - run: npm install --global npm@11
       - run: npm ci
       - run: npx vercel deploy --prod --token=${{ secrets.VERCEL_TOKEN }} --scope=${{ secrets.VERCEL_ORG_ID }} --name epr-verify
