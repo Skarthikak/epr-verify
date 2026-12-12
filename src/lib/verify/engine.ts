@@ -14,19 +14,32 @@ import {
   pibos,
   pwpRecords,
   pwps,
+  transferRecords,
   verificationRuns,
 } from "@/lib/schema";
+import {
+  evaluateAdvancedChecks,
+  type CertificateAdvancedContext,
+} from "@/lib/verify/advanced-checks";
+import type {
+  AdvancedCheckResult,
+  BehavioralFeatures,
+} from "@/lib/verify/advanced-checks/types";
+import type { BehavioralSample } from "@/lib/verify/advanced-checks/behavioral-anomaly";
+import { ZodError } from "zod";
 
 export type VerifyResult = {
   status: "VERIFIED" | "FLAGGED" | "UNAVAILABLE";
   reason?: string;
   data?: object;
+  checks?: AdvancedCheckResult[];
 };
 
 type Evaluation = {
   entityId: string | null;
   result: VerifyResult;
   failedCheck?: VerificationCheck;
+  advancedChecks?: AdvancedCheckResult[];
 };
 
 const demoAuditLog: Array<{ entityId: string | null; action: string }> = [];
@@ -78,6 +91,7 @@ async function evaluateCertificate(
       certId: certificates.certId,
       certificateStatus: certificates.status,
       pwpId: certificates.pwpId,
+      piboId: certificates.piboId,
       quantityKg: certificates.quantityKg,
       recycledContent: certificates.recycledContent,
       pwpName: pwps.name,
@@ -85,7 +99,16 @@ async function evaluateCertificate(
       pwpStatus: pwps.status,
       registeredCapacityKg: pwpRecords.registeredCapacityKg,
       pwpRecordId: pwpRecords.id,
+      pwpAddress: pwps.address,
+      pwpRegisteredAt: pwps.registeredAt,
+      pwpState: pwpRecords.state,
+      pwpInspectionDate: pwpRecords.inspectionDate,
       piboName: pibos.name,
+      piboGstin: pibos.gstin,
+      piboAnnualPlasticUsageKg: pibos.annualPlasticUsageKg,
+      invoiceIrn: certificates.invoiceIrn,
+      certificateAddress: certificates.certificateAddress,
+      issueDate: certificates.issueDate,
     })
     .from(certificates)
     .leftJoin(pwps, eq(certificates.pwpId, pwps.id))
@@ -140,7 +163,13 @@ async function evaluateCertificate(
 
   const today = new Date().toISOString().slice(0, 10);
   const [currentCto] = await db
-    .select({ id: ctos.id })
+    .select({
+      id: ctos.id,
+      totalIntakeKg: ctos.totalIntakeKg,
+      issueDate: ctos.issueDate,
+      sourceState: ctos.sourceState,
+      issuingBody: ctos.issuingBody,
+    })
     .from(ctos)
     .where(
       and(
@@ -160,6 +189,9 @@ async function evaluateCertificate(
   try {
     gstin = await verifyGstin(certificate.pwpGstin);
   } catch (error) {
+    if (error instanceof ZodError) {
+      return flagged("The processor's GSTIN format is invalid.", "gstin_status");
+    }
     logServerError("GSTIN provider verification unavailable", error);
     return {
       entityId: certificate.id,
@@ -207,10 +239,244 @@ async function evaluateCertificate(
     return flagged("The external certificate ID is duplicated.", "duplicate_certificate");
   }
 
+  let advancedChecks: AdvancedCheckResult[] = [];
+  try {
+    advancedChecks = await loadAdvancedChecks(db, certificate, currentCto);
+  } catch (error) {
+    logServerError("Advanced verification evidence unavailable", error);
+    advancedChecks = unavailableAdvancedChecks(
+      "Advanced verification evidence could not be loaded.",
+    );
+  }
+  const advancedFailure = advancedChecks.find(
+    (check) => check.status === "fail",
+  );
+  if (advancedFailure) {
+    return {
+      entityId: certificate.id,
+      advancedChecks,
+      result: {
+        status: "FLAGGED",
+        reason: advancedFailure.reason,
+        checks: advancedChecks,
+        ...(data ? { data } : {}),
+      },
+    };
+  }
+  const warnings = advancedChecks
+    .filter((check) => check.status === "warning")
+    .map((check) => check.reason);
   return {
     entityId: certificate.id,
-    result: { status: "VERIFIED", data },
+    advancedChecks,
+    result: {
+      status: "VERIFIED",
+      ...(warnings.length ? { reason: warnings.join(" ") } : {}),
+      checks: advancedChecks,
+      ...(data ? { data } : {}),
+    },
   };
+}
+
+function unavailableAdvancedChecks(reason: string): AdvancedCheckResult[] {
+  return [
+    "capacity_plausibility",
+    "behavioral_anomaly",
+    "network_anomaly",
+    "gst_irn",
+    "cross_source_consistency",
+    "transfer_anomaly",
+    "cto_chain",
+  ].map((check) => ({
+    check,
+    status: "unavailable",
+    reason,
+  }));
+}
+
+async function loadAdvancedChecks(
+  db: ReturnType<typeof getDb>,
+  certificate: {
+    certId: string;
+    pwpId: string;
+    piboId: string;
+    quantityKg: string;
+    registeredCapacityKg: string | null;
+    pwpGstin: string | null;
+    piboGstin: string | null;
+    pwpAddress: string | null;
+    pwpRegisteredAt: Date | null;
+    pwpState: string | null;
+    pwpInspectionDate: string | null;
+    piboAnnualPlasticUsageKg: string | null;
+    invoiceIrn: string | null;
+    certificateAddress: string | null;
+    issueDate: Date;
+  },
+  cto: {
+    totalIntakeKg: string | null;
+    issueDate: string;
+    sourceState: string | null;
+    issuingBody: string | null;
+  },
+): Promise<AdvancedCheckResult[]> {
+  const since = new Date();
+  since.setUTCDate(since.getUTCDate() - 365);
+  const history = await db
+    .select({
+      pwpId: certificates.pwpId,
+      piboId: certificates.piboId,
+      quantityKg: certificates.quantityKg,
+      issueDate: certificates.issueDate,
+      capacityKg: pwpRecords.registeredCapacityKg,
+      registeredAt: pwps.registeredAt,
+      ctoExpiry: pwps.ctoExpiry,
+    })
+    .from(certificates)
+    .leftJoin(pwpRecords, eq(pwpRecords.pwpId, certificates.pwpId))
+    .leftJoin(pwps, eq(pwps.id, certificates.pwpId))
+    .where(
+      and(
+        gte(certificates.issueDate, since),
+        lte(certificates.issueDate, new Date()),
+      ),
+    )
+    .limit(10_000);
+  const rows = history as Array<{
+    pwpId: string;
+    piboId: string;
+    quantityKg: string;
+    issueDate: Date;
+    capacityKg: string | null;
+    registeredAt: Date | null;
+    ctoExpiry: string | null;
+  }>;
+  const byPwp = new Map<string, typeof rows>();
+  for (const row of rows) {
+    byPwp.set(row.pwpId, [...(byPwp.get(row.pwpId) ?? []), row]);
+  }
+  const behavioralPopulation: BehavioralSample[] = [...byPwp.entries()].map(
+    ([pwpId, certificatesForPwp]) => {
+      const recent90 = certificatesForPwp.filter(
+        (row) => Date.now() - row.issueDate.getTime() <= 90 * 86_400_000,
+      );
+      const recent7 = recent90.filter(
+        (row) => Date.now() - row.issueDate.getTime() <= 7 * 86_400_000,
+      );
+      const sum90 = recent90.reduce(
+        (sum, row) => sum + Number(row.quantityKg),
+        0,
+      );
+      const sum7 = recent7.reduce(
+        (sum, row) => sum + Number(row.quantityKg),
+        0,
+      );
+      const capacity = Number(certificatesForPwp[0]?.capacityKg ?? 0);
+      const round = recent90.filter(
+        (row) => Number(row.quantityKg) % 1000 === 0,
+      ).length;
+      const registrationDays = certificatesForPwp[0]?.registeredAt
+        ? (Date.now() - certificatesForPwp[0].registeredAt!.getTime()) /
+          86_400_000
+        : 0;
+      const features: BehavioralFeatures = {
+        dailyIssuanceRate: sum90 / 90,
+        capacityUtilizationPct: capacity > 0 ? (sum90 / capacity) * 100 : 0,
+        daysSinceRegistration: Math.max(0, registrationDays),
+        ctoToCertRatio: certificatesForPwp[0]?.ctoExpiry ? 1 : 0,
+        roundNumberFrequency: recent90.length ? round / recent90.length : 0,
+        burstScore: sum90 > 0 ? (sum7 / 7) / (sum90 / 90) : 0,
+      };
+      return { pwpId, features };
+    },
+  );
+  const targetSample = behavioralPopulation.find(
+    (sample) => sample.pwpId === certificate.pwpId,
+  );
+  const targetFeatures = targetSample?.features ?? {
+    dailyIssuanceRate: 0,
+    capacityUtilizationPct: 0,
+    daysSinceRegistration: 0,
+    ctoToCertRatio: 0,
+    roundNumberFrequency: 0,
+    burstScore: 0,
+  };
+  const piboPurchasedKg = rows
+    .filter((row) => row.piboId === certificate.piboId)
+    .reduce((sum, row) => sum + Number(row.quantityKg), 0);
+  const pwpIssuedKg = rows
+    .filter((row) => row.pwpId === certificate.pwpId)
+    .reduce((sum, row) => sum + Number(row.quantityKg), 0);
+  const transfers = await db
+    .select({
+      certId: transferRecords.certId,
+      fromPiboId: transferRecords.fromPibo,
+      toPiboId: transferRecords.toPibo,
+      quantityKg: transferRecords.quantityKg,
+      transferredAt: transferRecords.transferredAt,
+    })
+    .from(transferRecords)
+    .where(eq(transferRecords.certId, certificate.certId))
+    .limit(100);
+  const transferRows = transfers as Array<{
+    certId: string;
+    fromPiboId: string | null;
+    toPiboId: string | null;
+    quantityKg: string;
+    transferredAt: Date;
+  }>;
+  const context: CertificateAdvancedContext = {
+    pwpId: certificate.pwpId,
+    certificateId: certificate.certId,
+    piboGstin: certificate.piboGstin,
+    pwpGstin: certificate.pwpGstin ?? "",
+    registeredCapacityKg:
+      certificate.registeredCapacityKg === null
+        ? null
+        : Number(certificate.registeredCapacityKg),
+    gstInvoiceSalesKg: null,
+    certificateIssuanceKg: pwpIssuedKg,
+    certificateQuantityKg: Number(certificate.quantityKg),
+    invoiceIrn: certificate.invoiceIrn,
+    behavioralFeatures: targetFeatures,
+    behavioralPopulation,
+    spcbAddress: certificate.pwpAddress,
+    gstAddress: null,
+    certificateAddress: certificate.certificateAddress,
+    inspectionDate: certificate.pwpInspectionDate,
+    declaredPlasticUsageKg:
+      certificate.piboAnnualPlasticUsageKg === null
+        ? null
+        : Number(certificate.piboAnnualPlasticUsageKg),
+    certificatesPurchasedKg: piboPurchasedKg,
+    transfers: transferRows
+      .filter(
+        (row): row is typeof row & { fromPiboId: string; toPiboId: string } =>
+          Boolean(row.fromPiboId && row.toPiboId),
+      )
+      .map((row) => ({
+        certId: row.certId,
+        fromPiboId: row.fromPiboId,
+        toPiboId: row.toPiboId,
+        quantityKg: Number(row.quantityKg),
+        transferredAt: row.transferredAt.toISOString(),
+        certificateGeneratedAt: certificate.issueDate.toISOString(),
+        destinationRegisteredAt: null,
+      })),
+    ctoAvailable: true,
+    ctoTotalIntakeKg:
+      cto.totalIntakeKg === null ? null : Number(cto.totalIntakeKg),
+    ctoIssueDate: cto.issueDate,
+    certificateGeneratedAt: certificate.issueDate.toISOString(),
+    ctoState: cto.sourceState,
+    registeredState: certificate.pwpState,
+    ctoIssuingBody: cto.issuingBody,
+    knownCtoIssuingBodies: (process.env.KNOWN_CTO_ISSUERS ?? "")
+      .split(",")
+      .map((issuer) => issuer.trim())
+      .filter(Boolean),
+  };
+  return evaluateAdvancedChecks(context);
 }
 
 export async function verifyCertificate(
@@ -266,22 +532,33 @@ export async function verifyCertificate(
       initiatedBy: null,
       checkResults: {
         status: result.status,
-        checks: VERIFICATION_CHECKS.map((check, index) => {
-          const failedIndex = evaluation.failedCheck
-            ? VERIFICATION_CHECKS.indexOf(evaluation.failedCheck)
-            : -1;
-          return {
-            check,
+        checks: [
+          ...VERIFICATION_CHECKS.map((check, index) => {
+            const failedIndex = evaluation.failedCheck
+              ? VERIFICATION_CHECKS.indexOf(evaluation.failedCheck)
+              : -1;
+            return {
+              check,
+              status:
+                failedIndex === -1 || index < failedIndex
+                  ? "passed"
+                  : index === failedIndex
+                    ? result.status === "UNAVAILABLE"
+                      ? "unavailable"
+                      : "failed"
+                    : "not_run",
+            };
+          }),
+          ...(evaluation.advancedChecks ?? []).map((check) => ({
+            ...check,
             status:
-              failedIndex === -1 || index < failedIndex
+              check.status === "pass"
                 ? "passed"
-                : index === failedIndex
-                  ? result.status === "UNAVAILABLE"
-                    ? "unavailable"
-                    : "failed"
-                  : "not_run",
-          };
-        }),
+                : check.status === "fail"
+                  ? "failed"
+                  : check.status,
+          })),
+        ],
         ...(result.reason ? { reason: result.reason } : {}),
       },
       verdict,
@@ -294,6 +571,7 @@ export async function verifyCertificate(
       certId,
       verdict,
       ...(result.reason ? { reason: result.reason } : {}),
+      ...(result.checks ? { checks: result.checks } : {}),
     },
   });
   return result;

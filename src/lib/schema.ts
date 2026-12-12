@@ -1,4 +1,5 @@
 import {
+  boolean,
   bigserial,
   date,
   index,
@@ -34,6 +35,12 @@ export const verificationVerdict = pgEnum("verification_verdict", [
   "unavailable",
 ]);
 
+export const networkAnomalySeverity = pgEnum("network_anomaly_severity", [
+  "low",
+  "medium",
+  "high",
+]);
+
 export const profiles = pgTable("profiles", {
   id: uuid("id").defaultRandom().primaryKey(),
   email: text("email").notNull().unique(),
@@ -56,6 +63,8 @@ export const pwps = pgTable("pwps", {
   }).notNull(),
   status: text("status").notNull(),
   ctoExpiry: date("cto_expiry"),
+  address: text("address"),
+  registeredAt: timestamp("registered_at", { withTimezone: true }),
 });
 
 export const pibos = pgTable("pibos", {
@@ -66,6 +75,10 @@ export const pibos = pgTable("pibos", {
   annualTarget: numeric("annual_target", { precision: 14, scale: 3 }).notNull(),
   creditsHeld: numeric("credits_held", { precision: 14, scale: 3 }).notNull(),
   status: text("status").notNull(),
+  annualPlasticUsageKg: numeric("annual_plastic_usage_kg", {
+    precision: 14,
+    scale: 3,
+  }),
 });
 
 export const ctos = pgTable(
@@ -79,6 +92,9 @@ export const ctos = pgTable(
     issueDate: date("issue_date").notNull(),
     expiryDate: date("expiry_date").notNull(),
     status: text("status").notNull(),
+    totalIntakeKg: numeric("total_intake_kg", { precision: 14, scale: 3 }),
+    sourceState: text("source_state"),
+    issuingBody: text("issuing_body"),
   },
   (table) => [index("ctos_pwp_id_idx").on(table.pwpId)],
 );
@@ -97,6 +113,7 @@ export const pwpRecords = pgTable(
     state: text("state").notNull(),
     spcbCertNo: text("spcb_cert_no"),
     validUntil: date("valid_until"),
+    inspectionDate: date("inspection_date"),
   },
   (table) => [uniqueIndex("pwp_records_pwp_id_idx").on(table.pwpId)],
 );
@@ -124,6 +141,8 @@ export const certificates = pgTable(
       precision: 5,
       scale: 2,
     }).notNull(),
+    invoiceIrn: text("invoice_irn"),
+    certificateAddress: text("certificate_address"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -175,4 +194,57 @@ export const apiRateLimits = pgTable("api_rate_limits", {
   windowStartedAt: timestamp("window_started_at", { withTimezone: true })
     .notNull(),
   count: integer("count").notNull().default(1),
+});
+
+export const gstnIrnCache = pgTable("gstn_irn_cache", {
+  irn: text("irn").primaryKey(),
+  sellerGstin: text("seller_gstin").notNull(),
+  buyerGstin: text("buyer_gstin").notNull(),
+  valid: boolean("valid").notNull(),
+  verifiedAt: timestamp("verified_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+export const networkAnomalies = pgTable("network_anomalies", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  communityId: text("community_id").notNull(),
+  pwpIds: jsonb("pwp_ids").$type<string[]>().notNull(),
+  piboIds: jsonb("pibo_ids").$type<string[]>().notNull(),
+  totalCertsKg: numeric("total_certs_kg", { precision: 16, scale: 3 }).notNull(),
+  totalCapacityKg: numeric("total_capacity_kg", {
+    precision: 16,
+    scale: 3,
+  }).notNull(),
+  ratio: numeric("ratio", { precision: 10, scale: 4 }).notNull(),
+  detectedAt: timestamp("detected_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  severity: networkAnomalySeverity("severity").notNull(),
+});
+
+export const anomalyScores = pgTable(
+  "anomaly_scores",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    pwpId: uuid("pwp_id")
+      .notNull()
+      .references(() => pwps.id, { onDelete: "cascade" }),
+    score: numeric("score", { precision: 8, scale: 6 }).notNull(),
+    features: jsonb("features").$type<Record<string, number>>().notNull(),
+    computedAt: timestamp("computed_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [index("anomaly_scores_pwp_computed_idx").on(table.pwpId, table.computedAt)],
+);
+
+export const transferRecords = pgTable("transfer_records", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  certId: text("cert_id").notNull(),
+  fromPibo: uuid("from_pibo").references(() => pibos.id, { onDelete: "set null" }),
+  toPibo: uuid("to_pibo").references(() => pibos.id, { onDelete: "set null" }),
+  quantityKg: numeric("quantity_kg", { precision: 14, scale: 3 }).notNull(),
+  transferredAt: timestamp("transferred_at", { withTimezone: true }).notNull(),
+  source: text("source").notNull(),
 });

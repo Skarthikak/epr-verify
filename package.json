@@ -11,6 +11,7 @@
     "test": "vitest run",
     "db:push": "drizzle-kit push",
     "db:generate": "drizzle-kit generate",
+    "batch:anomaly": "node --experimental-strip-types scripts/batch-anomaly.ts",
     "db:secure-local": "docker compose exec -T postgres psql -U epr_verify -d epr_verify -v ON_ERROR_STOP=1 < scripts/local-audit-security.sql",
     "cf:build": "opennextjs-cloudflare build"
   },

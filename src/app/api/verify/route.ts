@@ -33,6 +33,7 @@ export async function POST(request: Request) {
       status: result.status,
       ...(result.reason ? { reason: result.reason } : {}),
       ...(result.data ? { data: result.data } : {}),
+      ...(result.checks ? { checks: result.checks } : {}),
     });
   } catch (error) {
     logServerError("Certificate verification failed", error);

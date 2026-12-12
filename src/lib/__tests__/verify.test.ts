@@ -170,9 +170,9 @@ describe("verifyCertificate flagged paths", () => {
     });
   });
 
-  it("flags a certificate when GSTIN verification is inactive", async () => {
+  it("flags a certificate when GSTIN verification is cancelled", async () => {
     mockDatabase([[activeCertificate], [{ id: "cto-id" }]]);
-    verifyGstinMock.mockResolvedValue({ status: "INACTIVE" });
+    verifyGstinMock.mockResolvedValue({ status: "CANCELLED" });
 
     await expect(verifyCertificate("CERT-1")).resolves.toMatchObject({
       status: "FLAGGED",
