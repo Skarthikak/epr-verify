@@ -64,14 +64,26 @@ export async function rateLimitRequest(
 
   const windowStartedAt = new Date(now);
   const expiredBefore = new Date(now - WINDOW_MS);
+  const expiredBeforeIso = expiredBefore.toISOString();
+  const windowStartedAtIso = windowStartedAt.toISOString();
   const [bucket] = await getDb()
     .insert(apiRateLimits)
     .values({ key, windowStartedAt, count: 1 })
     .onConflictDoUpdate({
       target: apiRateLimits.key,
       set: {
-        windowStartedAt: sql`case when ${apiRateLimits.windowStartedAt} <= ${expiredBefore} then ${windowStartedAt} else ${apiRateLimits.windowStartedAt} end`,
-        count: sql`case when ${apiRateLimits.windowStartedAt} <= ${expiredBefore} then 1 else ${apiRateLimits.count} + 1 end`,
+        windowStartedAt: sql`
+          case
+            when ${apiRateLimits.windowStartedAt} <= ${expiredBeforeIso}
+              then ${windowStartedAtIso}
+            else ${apiRateLimits.windowStartedAt}
+          end`,
+        count: sql`
+          case
+            when ${apiRateLimits.windowStartedAt} <= ${expiredBeforeIso}
+              then 1
+            else ${apiRateLimits.count} + 1
+          end`,
       },
     })
     .returning({

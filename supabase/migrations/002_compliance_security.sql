@@ -125,7 +125,7 @@ begin
     'created_at', new.created_at
   )::text;
   new.current_hash := pg_catalog.encode(
-    public.digest(
+    extensions.digest(
       coalesce(new.prev_hash, '') || hash_payload,
       'sha256'
     ),

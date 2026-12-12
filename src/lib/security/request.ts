@@ -34,5 +34,9 @@ export async function readJsonBody(request: Request): Promise<JsonBodyResult> {
 export function logServerError(context: string, error: unknown) {
   const details =
     error instanceof Error ? (error.stack ?? error.message) : String(error);
-  console.error(`${context}: ${details}`);
+  const cause =
+    error instanceof Error && error.cause instanceof Error
+      ? `\nCaused by: ${error.cause.stack ?? error.cause.message}`
+      : "";
+  console.error(`${context}: ${details}${cause}`);
 }
