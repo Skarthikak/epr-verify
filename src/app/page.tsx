@@ -65,7 +65,7 @@ export default function HomePage() {
           </Link>
 
           <Link
-            href="/dashboard?role=pwp"
+            href="/recycler-passport"
             className="group rounded-xl border border-zinc-200 bg-white p-6 shadow-sm hover:border-emerald-600 transition"
           >
             <div className="text-xs font-semibold uppercase tracking-wider text-amber-700">

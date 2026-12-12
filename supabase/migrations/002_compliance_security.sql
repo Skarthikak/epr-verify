@@ -11,6 +11,8 @@ create table public.profiles (
   created_at timestamptz not null default now()
 );
 
+drop view if exists public.public_certificates;
+
 alter table public.certificates
   drop constraint if exists certificates_status_check;
 alter table public.certificates rename column external_id to cert_id;
@@ -25,6 +27,16 @@ alter table public.certificates alter column status type public.certificate_stat
       when 'REVOKED' then 'revoked'
     end
   )::public.certificate_status;
+create view public.public_certificates as
+select
+  pibos.name as pibo_name,
+  certificates.status,
+  certificates.recycled_content
+from public.certificates
+join public.pibos on pibos.id = certificates.pibo_id;
+revoke all on public.public_certificates from public;
+grant select on public.public_certificates to anon, authenticated;
+
 alter table public.certificates
   add column category text not null default 'unspecified',
   add column created_at timestamptz not null default now();
@@ -66,6 +78,7 @@ create index verification_runs_cert_id_idx
   on public.verification_runs (cert_id);
 
 alter table public.audit_log rename to audit_log_legacy;
+drop table public.audit_log_legacy;
 
 create table public.audit_log (
   id bigserial primary key,
