@@ -1,132 +1,179 @@
 # EPR Verify
 
-Every plastic package in India will carry a QR code by law. We make that QR code mean something — for the consumer, for the regulator, and for the court.
+An automated plastic EPR certificate verification platform for consumers, PIBOs, PWPs, and regulators in India's Rule 11A context.
 
-[![Next.js 15](https://img.shields.io/badge/Next.js-15-black?logo=nextdotjs)](https://nextjs.org/)
-[![Supabase](https://img.shields.io/badge/Supabase-Postgres%20%7C%20Auth%20%7C%20RLS-3FCF8E?logo=supabase&logoColor=white)](https://supabase.com/)
-[![Drizzle ORM](https://img.shields.io/badge/Drizzle-ORM-C5F74F)](https://orm.drizzle.team/)
-[![Cloudflare Pages](https://img.shields.io/badge/Cloudflare-Pages-F38020?logo=cloudflare&logoColor=white)](https://pages.cloudflare.com/)
-[![License](https://img.shields.io/badge/License-MIT%20%7C%20Proprietary-blue)](#open-core-licensing)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Next.js](https://img.shields.io/badge/Next.js-15.5.29-black?logo=nextdotjs)](https://nextjs.org/) [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue?logo=typescript)](https://www.typescriptlang.org/) [![Vercel](https://img.shields.io/badge/Vercel-Live-black?logo=vercel)](https://instant-indigo-m6fni1y.tmp.now) [![Tests](https://img.shields.io/badge/Tests-Vitest-green?logo=vitest)](#tests)
 
-## 3-Layer Product Architecture
+## Problem → Solution
 
-```mermaid
-graph TD
-    L1["Layer 1: Data Ingestion & Verification Engine"]
-    L2["Layer 2: Immutable Compliance Ledger"]
-    L3["Layer 3: Rule 11A Consumer QR & Public Trust"]
+Plastic EPR certificates are difficult for consumers and regulators to verify independently.  
+EPR Verify runs a six-check automated verification engine and returns an evidence-backed `VERIFIED` or `FLAGGED` verdict with an audit entry.
 
-    L1 --> L2
-    L2 --> L3
-
-    L1 -->|CPCB, SPCB, GSTN, certificate records| CHECKS["Six automated checks"]
-    CHECKS --> L2
-    L3 --> QR["Public QR verification and resolution"]
-```
-
-## 6-Step Certificate Verification Pipeline
+## Architecture
 
 ```mermaid
-flowchart LR
-    A["Input Cert ID"] --> B["Registry"]
-    B --> C["PWP Status"]
-    C --> D["SPCB CTO"]
-    D --> E["GSTN"]
-    E --> F["12-Mo Capacity"]
-    F --> G["Duplicate Check"]
-    G --> H["VERIFIED / FLAGGED"]
-    H --> I["Append-Only Audit Log"]
+graph LR
+  A[Consumer QR] --> B[/check]
+  B --> C[Verify Engine]
+  C --> D[6 Checks]
+  D --> E[CPCB Registry]
+  D --> F[SPCB State]
+  D --> G[GSTN]
+  D --> H[PWP Capacity]
+  D --> I[Duplication]
+  C --> J[Verdict: VERIFIED / FLAGGED]
+  J --> K[Audit Log]
 ```
 
-The complete rule order is documented in [docs/METHODOLOGY.md](docs/METHODOLOGY.md).
+## Verification Pipeline
 
-## Product Modules & Capabilities
+1. Resolve the certificate by external ID.
+2. Confirm the PWP exists and is active.
+3. Confirm an active, current SPCB CTO.
+4. Confirm the PWP GSTIN status.
+5. Check certificate issuance against the trailing 12-month PWP capacity.
+6. Detect duplicate external certificate IDs.
 
-| Module | Capability |
+Each result is appended to the audit log. Demo records use `DATA_MODE=mock`; database-backed verification uses Drizzle/Postgres when `DATABASE_URL` is configured.
+
+## Routes
+
+| Route | Purpose |
 |---|---|
-| [`/check`](src/app/check/page.tsx) | Certificate lookup and immediate verification result |
-| [`/dashboard`](src/app/dashboard/page.tsx) | PIBO compliance ledger and role-scoped operational view |
-| [`/qr/[id]`](src/app/qr/) | Rule 11A consumer resolution and public certificate trust page |
-| [`/api/verify`](src/app/api/verify/route.ts) | Verification engine API for ordered automated checks |
-
-## 6-Tier Role-Based Access Matrix
-
-| Role | Certificate Status | PWP / CTO Records | PIBO Compliance Data | Audit Log | Public QR |
-|---|---|---|---|---|---|
-| **Public** | Limited public status | No | No | No | Read only |
-| **PIBO** | Own certificates | Related PWP evidence, when authorized | Own data only | Own verification history | Resolution only |
-| **PWP** | Own certificates | Own PWP and CTO records | Related PIBO relationships | Own verification history | Resolution only |
-| **SPCB** | State-level certificates | State PWP / CTO records | State-level compliance view | State audit entries | Resolution only |
-| **CPCB** | National certificate registry | PWP / CTO oversight | National compliance view | Full audit log | Resolution only |
-| **NGT / Courts** | Evidence-backed certificate status | Submitted regulatory evidence | As admitted for proceedings | Evidentiary audit export | Resolution only |
+| [`/`](src/app/page.tsx) | Product entry point and role selection |
+| [`/check`](src/app/check/page.tsx) | Single and batch certificate verification |
+| [`/dashboard`](src/app/dashboard/page.tsx) | PIBO EPR targets, credit gaps, compensation exposure, and Rule 11A QR |
+| [`/recycler-passport`](src/app/recycler-passport/page.tsx) | PWP capacity, CTO validity, GSTIN status, and issuance ledger |
+| [`/login`](src/app/login/page.tsx) | Supabase sign-in |
+| [`/qr/[id]`](src/app/qr/[id]/page.tsx) | Public Rule 11A certificate resolution |
+| [`/api/verify`](src/app/api/verify/route.ts) | Certificate verification API |
+| [`/api/auth/sign-in`](src/app/api/auth/sign-in/route.ts) | Sign-in API |
+| [`/api/auth/sign-out`](src/app/api/auth/sign-out/route.ts) | Sign-out API |
 
 ## Tech Stack
 
 | Area | Technology |
 |---|---|
-| Application | Next.js 15 (App Router, strict TypeScript) |
-| UI | Tailwind CSS 4 + shadcn/ui |
-| Data and Identity | Supabase (Postgres + Auth + RLS) |
-| Database Access | Drizzle ORM |
-| Validation | Zod |
-| Commercial Hosting | Cloudflare Pages (`@cloudflare/next-on-pages`) |
-| GSTIN Lookup | Licensed GSTN GSP wrapper API |
+| Application | Next.js 15.5.29 App Router, React 19 |
+| Language | Strict TypeScript 5 |
+| Styling | Tailwind CSS 4 |
+| UI primitives | Local Card, Table, and Badge components |
+| Database | Supabase Postgres |
+| ORM / migrations | Drizzle ORM 0.45.4 and Drizzle Kit |
+| Validation | Zod 4 |
+| Auth | Supabase SSR |
+| Tests | Vitest 3 |
+| Deployment | Vercel; OpenNext for Cloudflare |
 
 ## Project Structure
 
 ```text
-src/app/                   Next.js pages and API route handlers
-src/components/            Shared UI components
-src/lib/supabase/          Browser, server, and admin Supabase clients
-src/lib/verify/            Six-check certificate verification definitions
-src/lib/adapters/          Mock and real data adapters
-src/lib/security/          Rate limiting, audit logging, and request handling
-src/schemas/               Zod API schemas
-src/types/                 Shared TypeScript types
-src/lib/schema.ts          Drizzle PostgreSQL schema
-supabase/migrations/       Supabase SQL migrations
-supabase/tests/            Database security checks
-.github/workflows/         CI workflows
-supabase/migrations/       Database migrations
+src/app/                  Routes and API handlers
+src/components/ui/        Shared UI primitives
+src/lib/adapters/         Mock and real verification adapters
+src/lib/security/         Audit logging and rate limiting
+src/lib/supabase/         Browser, server, and admin clients
+src/lib/verify/           Verification engine and six checks
+src/schemas/              Zod request schemas
+src/types/                Shared verification types
+src/lib/schema.ts         Drizzle database schema
+supabase/migrations/      Supabase/Postgres migrations
+supabase/tests/           Database security tests
+scripts/                  Local database security setup
+docs/                     Methodology and product specifications
 ```
 
 ## Local Development
 
+Requirements: Node.js 20+, Docker, and npm.
+
 ```bash
 npm install
+cp .env.example .env.local
+npx supabase start
+npx drizzle-kit push
+npm run dev
+```
+
+To use the standalone Docker Postgres instead:
+
+```bash
 docker compose up -d postgres
 npm run db:push
 npm run db:secure-local
 npm run dev
 ```
 
-`.env.local` is git-ignored and contains local settings. Copy `.env.example` if
-you need to recreate it; add Supabase URL and anon key for authentication.
-Never put `SUPABASE_SERVICE_ROLE_KEY` in a `NEXT_PUBLIC_` variable. The local
-Postgres compose password is for development only.
+## Environment
 
-The Supabase migration adds the requested compliance tables, RLS policies,
-append-only audit permissions, and a database-generated SHA-256 hash chain.
-For local Postgres, `npm run db:secure-local` installs the audit hash and
-mutation-blocking triggers after Drizzle creates the schema.
-
-The API allows browser origins matching `APP_ORIGIN` only. Verification is
-limited to 10 requests/minute per IP and auth routes to 30. Production rate
-limits use the shared Postgres database; local development uses an in-process
-fallback. Unexpected API errors return a generic message, with details logged
-server-side.
-
-## Documentation Index
-
-- [Build Specification](docs/SPEC.md)
-- [Verification Methodology](docs/METHODOLOGY.md)
-- [Business & GTM Playbook](docs/STRATEGY.md)
-
-## Open-Core Licensing
-
-| Public | Proprietary |
+| Variable | Purpose |
 |---|---|
-| Public Next.js application | Verification scoring and weighting |
-| Database schema and migrations | Anomaly detection rules |
-| Documentation and methodology | Risk-classification logic |
-| MIT license | Proprietary license and private deployment |
+| `DATABASE_URL` | Postgres/Drizzle connection |
+| `DATABASE_SSL` | Enable SSL for Postgres |
+| `NEXT_PUBLIC_SUPABASE_URL` | Public Supabase API URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public Supabase anon key |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server-only Supabase service key |
+| `DATA_MODE` | `mock` or database-backed behavior |
+| `APP_ORIGIN` | Allowed application origin |
+| `GSP_API_KEY` | Optional GSTN GSP API credential |
+| `GSP_BASE_URL` | GSTN GSP API base URL |
+
+Never expose `SUPABASE_SERVICE_ROLE_KEY` through a `NEXT_PUBLIC_` variable.
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `npm run dev` | Start the Next.js development server |
+| `npm run build` | Create a production build |
+| `npm run test` | Run Vitest tests |
+| `npm run lint` | Run ESLint |
+| `npm run typecheck` | Run TypeScript checking |
+| `npm run db:push` | Push the Drizzle schema |
+| `npm run db:generate` | Generate Drizzle migrations |
+| `npm run cf:build` | Build with OpenNext for Cloudflare |
+
+## Tests
+
+```bash
+npm run test
+```
+
+The suite covers certificate verdict paths, demo sample lookup, API schemas, and database rate limiting.
+
+## Deployment
+
+Vercel: [live temporary deployment](https://instant-indigo-m6fni1y.tmp.now)
+
+```bash
+npx vercel login
+npx vercel --prod
+```
+
+Cloudflare/OpenNext:
+
+```bash
+npm run cf:build
+npx wrangler deploy
+```
+
+Configure the environment variables listed above in the target platform.
+
+## Security
+
+- Supabase RLS and authenticated role scoping
+- Append-only audit table
+- SHA-256 audit-chain support
+- Per-IP rate limiting
+- Zod request validation
+- Generic client-facing API errors
+
+## Documentation
+
+- [Verification methodology](docs/METHODOLOGY.md)
+- [Build specification](docs/SPEC.md)
+- [Strategy](docs/STRATEGY.md)
+
+## License
+
+[MIT License](LICENSE).
