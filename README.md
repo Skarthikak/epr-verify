@@ -2,7 +2,7 @@
 
 Every plastic package in India will carry a QR code by law. We make that QR code mean something — for the consumer, for the regulator, and for the court.
 
-[![Next.js 16](https://img.shields.io/badge/Next.js-16-black?logo=nextdotjs)](https://nextjs.org/)
+[![Next.js 15](https://img.shields.io/badge/Next.js-15-black?logo=nextdotjs)](https://nextjs.org/)
 [![Supabase](https://img.shields.io/badge/Supabase-Postgres%20%7C%20Auth%20%7C%20RLS-3FCF8E?logo=supabase&logoColor=white)](https://supabase.com/)
 [![Drizzle ORM](https://img.shields.io/badge/Drizzle-ORM-C5F74F)](https://orm.drizzle.team/)
 [![Cloudflare Pages](https://img.shields.io/badge/Cloudflare-Pages-F38020?logo=cloudflare&logoColor=white)](https://pages.cloudflare.com/)
@@ -64,7 +64,7 @@ The complete rule order is documented in [docs/METHODOLOGY.md](docs/METHODOLOGY.
 
 | Area | Technology |
 |---|---|
-| Application | Next.js 16 (App Router, TypeScript) |
+| Application | Next.js 15 (App Router, strict TypeScript) |
 | UI | Tailwind CSS 4 + shadcn/ui |
 | Data and Identity | Supabase (Postgres + Auth + RLS) |
 | Database Access | Drizzle ORM |
@@ -75,28 +75,46 @@ The complete rule order is documented in [docs/METHODOLOGY.md](docs/METHODOLOGY.
 ## Project Structure
 
 ```text
-src/app/check/             Certificate lookup interface
-src/app/dashboard/         PIBO compliance dashboard
-src/app/qr/[id]/           Public QR verification page
-src/app/api/verify/        Verification API route
-src/lib/verify.ts          Verification engine
-docs/SPEC.md               Build specification
-docs/METHODOLOGY.md        Certificate verification methodology
-docs/STRATEGY.md           Business and GTM playbook
+src/app/                   Next.js pages and API route handlers
+src/components/            Shared UI components
+src/lib/supabase/          Browser, server, and admin Supabase clients
+src/lib/verify/            Six-check certificate verification definitions
+src/lib/adapters/          Mock and real data adapters
+src/lib/security/          Rate limiting, audit logging, and request handling
+src/schemas/               Zod API schemas
+src/types/                 Shared TypeScript types
+src/lib/schema.ts          Drizzle PostgreSQL schema
+supabase/migrations/       Supabase SQL migrations
+supabase/tests/            Database security checks
+.github/workflows/         CI workflows
 supabase/migrations/       Database migrations
 ```
 
-## 5-Minute Quick Start
+## Local Development
 
 ```bash
-cd epr-verify
 npm install
-cp .env.example .env.local
-npx drizzle-kit push
+docker compose up -d postgres
+npm run db:push
+npm run db:secure-local
 npm run dev
 ```
 
-Open `http://localhost:3000`.
+`.env.local` is git-ignored and contains local settings. Copy `.env.example` if
+you need to recreate it; add Supabase URL and anon key for authentication.
+Never put `SUPABASE_SERVICE_ROLE_KEY` in a `NEXT_PUBLIC_` variable. The local
+Postgres compose password is for development only.
+
+The Supabase migration adds the requested compliance tables, RLS policies,
+append-only audit permissions, and a database-generated SHA-256 hash chain.
+For local Postgres, `npm run db:secure-local` installs the audit hash and
+mutation-blocking triggers after Drizzle creates the schema.
+
+The API allows browser origins matching `APP_ORIGIN` only. Verification is
+limited to 10 requests/minute per IP and auth routes to 30. Production rate
+limits use the shared Postgres database; local development uses an in-process
+fallback. Unexpected API errors return a generic message, with details logged
+server-side.
 
 ## Documentation Index
 

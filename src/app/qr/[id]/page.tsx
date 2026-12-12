@@ -7,8 +7,6 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 
-export const instant = false;
-
 type CertificatePageProps = {
   params: Promise<{ id: string }>;
 };

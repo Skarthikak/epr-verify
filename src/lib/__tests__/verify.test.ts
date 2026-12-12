@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getDbMock, verifyGstinMock } = vi.hoisted(() => ({
+const { appendAuditEntryMock, getDbMock, verifyGstinMock } = vi.hoisted(() => ({
+  appendAuditEntryMock: vi.fn(),
   getDbMock: vi.fn(),
   verifyGstinMock: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({ getDb: getDbMock }));
 vi.mock("@/lib/gstn", () => ({ verifyGstin: verifyGstinMock }));
+vi.mock("@/lib/security/audit-logger", () => ({
+  appendAuditEntry: appendAuditEntryMock,
+}));
 
 import { verifyCertificate } from "@/lib/verify";
 import { DEMO_RECORDS } from "@/lib/demo-samples";
@@ -52,14 +56,16 @@ function mockDatabase(selectResults: unknown[][]) {
 
 const activeCertificate = {
   id: "certificate-id",
-  externalId: "CERT-1",
+  certId: "CERT-1",
+  certificateStatus: "active",
   pwpId: "pwp-id",
-  quantity: "10",
+  quantityKg: "10000",
   recycledContent: "50",
   pwpName: "Processor",
   pwpGstin: "GSTIN-1",
   pwpStatus: "ACTIVE",
-  registeredCapacity: "100",
+  registeredCapacityKg: "100000",
+  pwpRecordId: "pwp-record-id",
   piboName: "Brand",
 };
 

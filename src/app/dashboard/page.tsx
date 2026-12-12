@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import {
   Card,
@@ -240,12 +241,12 @@ export default function DashboardPage() {
                     Generate a public QR for the verified sample certificate.
                   </p>
                 </div>
-                <a
+                <Link
                   href="/qr/CPCB-EPR-2026-VALID01"
                   className="flex min-h-11 items-center justify-center rounded-lg bg-emerald-800 px-4 text-sm font-semibold text-white transition hover:bg-emerald-900"
                 >
                   Generate Rule 11A QR Code
-                </a>
+                </Link>
               </CardContent>
             </Card>
           </>

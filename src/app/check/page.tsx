@@ -5,7 +5,7 @@ import type { FormEvent } from "react";
 import { z } from "zod";
 
 const verificationResultSchema = z.object({
-  status: z.enum(["VERIFIED", "FLAGGED"]),
+  status: z.enum(["VERIFIED", "FLAGGED", "UNAVAILABLE"]),
   reason: z.string().optional(),
   data: z.record(z.string(), z.unknown()).optional(),
 });
@@ -17,15 +17,6 @@ type BatchRow = {
   result: VerificationResult;
   hash: string;
 };
-
-const verificationSteps = [
-  "Certificate ID exists in the database",
-  "PWP is ACTIVE",
-  "CTO is not expired",
-  "GSTIN is active",
-  "Issued quantity is within registered capacity (12-month window)",
-  "No duplicate externalId",
-];
 
 export default function CheckPage() {
   const [activeTab, setActiveTab] = useState<"single" | "batch">("single");
@@ -199,6 +190,7 @@ export default function CheckPage() {
       summary: {
         verified: batchRows.filter((row) => row.result.status === "VERIFIED").length,
         flagged: batchRows.filter((row) => row.result.status === "FLAGGED").length,
+        unavailable: batchRows.filter((row) => row.result.status === "UNAVAILABLE").length,
         total: batchRows.length,
         totalTonnage: batchRows.reduce((sum, row) => {
           const quantity = Number(getDataString(row.result, "issuedQuantity"));
@@ -370,20 +362,24 @@ export default function CheckPage() {
               className={`mt-5 rounded-lg border p-4 ${
                 result.status === "VERIFIED"
                   ? "border-emerald-300 bg-emerald-50"
-                  : "border-red-300 bg-red-50"
+                  : result.status === "FLAGGED"
+                    ? "border-red-300 bg-red-50"
+                    : "border-amber-300 bg-amber-50"
               }`}
             >
               <p
                 className={`font-semibold ${
                   result.status === "VERIFIED"
                     ? "text-emerald-800"
-                    : "text-red-800"
+                    : result.status === "FLAGGED"
+                      ? "text-red-800"
+                      : "text-amber-800"
                 }`}
               >
                 {result.status}
               </p>
-              {result.status === "FLAGGED" && (
-                <p className="mt-1 text-sm leading-6 text-red-900">
+              {result.status !== "VERIFIED" && (
+                <p className="mt-1 text-sm leading-6 text-slate-900">
                   {result.reason ?? "No reason provided."}
                 </p>
               )}
@@ -473,7 +469,12 @@ export default function CheckPage() {
                   const verified = batchRows.filter(
                     (row) => row.result.status === "VERIFIED",
                   ).length;
-                  const flagged = batchRows.length - verified;
+                  const flagged = batchRows.filter(
+                    (row) => row.result.status === "FLAGGED",
+                  ).length;
+                  const unavailable = batchRows.filter(
+                    (row) => row.result.status === "UNAVAILABLE",
+                  ).length;
                   const totalTonnage = batchRows.reduce((sum, row) => {
                     const quantity = Number(
                       getDataString(row.result, "issuedQuantity"),
@@ -485,6 +486,8 @@ export default function CheckPage() {
                       <span className="text-emerald-800">{verified} Verified</span>
                       <span aria-hidden="true" className="text-slate-400">|</span>
                       <span className="text-red-800">{flagged} Flagged</span>
+                      <span aria-hidden="true" className="text-slate-400">|</span>
+                      <span className="text-amber-800">{unavailable} Unavailable</span>
                       <span aria-hidden="true" className="text-slate-400">|</span>
                       <span>{totalTonnage.toLocaleString()} MT Total Tonnage</span>
                       <span className="sr-only">{batchRows.length} Total</span>
@@ -536,13 +539,15 @@ export default function CheckPage() {
                               className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${
                                 row.result.status === "VERIFIED"
                                   ? "bg-emerald-100 text-emerald-800"
-                                  : "bg-red-100 text-red-800"
+                                  : row.result.status === "FLAGGED"
+                                    ? "bg-red-100 text-red-800"
+                                    : "bg-amber-100 text-amber-800"
                               }`}
                             >
                               {row.result.status}
                             </span>
                             {row.result.reason && (
-                              <span className="ml-2 text-xs text-red-700">
+                              <span className="ml-2 text-xs text-slate-700">
                                 {row.result.reason}
                               </span>
                             )}

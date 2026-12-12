@@ -46,3 +46,6 @@ next-env.d.ts
 
 # private verification calibration files
 /src/lib/scoring-weights.*
+
+# accidental nested checkout
+/epr-verify/

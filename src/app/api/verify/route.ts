@@ -1,31 +1,33 @@
-import { z } from "zod";
+import { verifyRequestSchema } from "@/schemas/api";
+import { readJsonBody, logServerError } from "@/lib/security/request";
+import { rateLimitRequest } from "@/lib/security/rate-limiter";
 import { verifyCertificate } from "@/lib/verify";
 
-const requestSchema = z.object({
-  certId: z.string().trim().min(1).max(128),
-});
+export const runtime = "nodejs";
 
 export async function POST(request: Request) {
-  let payload: unknown;
-
   try {
-    payload = await request.json();
-  } catch {
-    return Response.json(
-      { error: "Request body must be valid JSON." },
-      { status: 400 },
-    );
-  }
+    const body = await readJsonBody(request);
+    if (!body.ok) {
+      return Response.json({ error: "Invalid request." }, { status: 400 });
+    }
 
-  const parsed = requestSchema.safeParse(payload);
-  if (!parsed.success) {
-    return Response.json(
-      { error: "certId must be a non-empty string of at most 128 characters." },
-      { status: 400 },
-    );
-  }
+    const parsed = verifyRequestSchema.safeParse(body.value);
+    if (!parsed.success) {
+      return Response.json({ error: "Invalid request." }, { status: 400 });
+    }
 
-  try {
+    const rateLimit = await rateLimitRequest(request, "verify", 10);
+    if (!rateLimit.allowed) {
+      return Response.json(
+        { error: "Too many requests." },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rateLimit.retryAfterSeconds) },
+        },
+      );
+    }
+
     const result = await verifyCertificate(parsed.data.certId);
     return Response.json({
       status: result.status,
@@ -33,10 +35,10 @@ export async function POST(request: Request) {
       ...(result.data ? { data: result.data } : {}),
     });
   } catch (error) {
-    console.error("Certificate verification failed", error);
+    logServerError("Certificate verification failed", error);
     return Response.json(
-      { error: "Certificate verification failed." },
-      { status: 400 },
+      { error: "Something went wrong." },
+      { status: 500 },
     );
   }
 }

@@ -3,7 +3,6 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   Card,
   CardContent,
@@ -25,23 +24,23 @@ export default function LoginPage() {
     setIsSubmitting(true);
 
     try {
-      const { error: signInError } = await createSupabaseBrowserClient().auth.signInWithPassword({
-        email,
-        password,
+      const response = await fetch("/api/auth/sign-in", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
       });
+      const result = (await response.json()) as { error?: string };
 
-      if (signInError) {
-        setError(signInError.message);
+      if (!response.ok) {
+        setError(result.error ?? "Unable to sign in. Please try again.");
         return;
       }
 
       router.replace("/dashboard");
       router.refresh();
-    } catch (signInError) {
+    } catch {
       setError(
-        signInError instanceof Error
-          ? signInError.message
-          : "Unable to sign in. Please try again.",
+        "Unable to sign in. Please try again.",
       );
     } finally {
       setIsSubmitting(false);
@@ -74,6 +73,7 @@ export default function LoginPage() {
                 name="email"
                 type="email"
                 autoComplete="email"
+                maxLength={254}
                 required
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
@@ -92,6 +92,7 @@ export default function LoginPage() {
                 name="password"
                 type="password"
                 autoComplete="current-password"
+                maxLength={128}
                 required
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}

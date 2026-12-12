@@ -5,16 +5,6 @@ const dataSchema = z.object({
   recycledContent: z.string(),
 });
 
-const reasonCodeSchema = z.enum([
-  "CERTIFICATE_NOT_FOUND",
-  "DUPLICATE_EXTERNAL_ID",
-  "PROCESSOR_INACTIVE",
-  "CTO_NOT_CURRENT",
-  "GSTIN_INACTIVE",
-  "CAPACITY_EXCEEDED",
-  "PIBO_RECORD_INCOMPLETE",
-]);
-
 export const verificationResultSchema = z.discriminatedUnion("status", [
   z.object({
     status: z.literal("VERIFIED"),
@@ -22,10 +12,12 @@ export const verificationResultSchema = z.discriminatedUnion("status", [
   }),
   z.object({
     status: z.literal("FLAGGED"),
-    reason: z.object({
-      code: reasonCodeSchema,
-      message: z.string(),
-    }),
+    reason: z.string(),
+    data: dataSchema.optional(),
+  }),
+  z.object({
+    status: z.literal("UNAVAILABLE"),
+    reason: z.string(),
     data: dataSchema.optional(),
   }),
 ]);
