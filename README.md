@@ -5,7 +5,7 @@
     <td width="66%" valign="top" style="padding:16px;border-radius:12px;background:#161b22;border:1px solid #30363d;color:#e6edf3;">
       <h1>EPR Verify</h1>
       <p>Open an EPR certificate QR link. See what the available records support—and what they do not.</p>
-      <p><a href="https://epr-verify.vercel.app"><strong>Live Demo →</strong></a></p>
+      <p><a href="https://epr-verify.vercel.app/check"><strong>Live Demo →</strong></a></p>
     </td>
     <td width="33%" valign="top" style="padding:16px;border-radius:12px;background:#161b22;border:1px solid #30363d;color:#e6edf3;">
       <h2 style="font-size:2.25rem;margin:0;color:#d29922;">3 outcomes</h2>
@@ -69,6 +69,10 @@
     </td>
   </tr>
 </table>
+
+Dark, minimal, and purpose-built.<br>
+One input. Thirteen checks. One verdict.<br>
+No clutter.
 
 ## Quick Start
 

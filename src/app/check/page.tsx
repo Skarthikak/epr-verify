@@ -3,11 +3,24 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { z } from "zod";
+import CheckResultCard from "@/components/CheckResultCard";
+import ProgressBar from "@/components/ProgressBar";
+import StatusDot from "@/components/StatusDot";
+import VerdictBadge from "@/components/VerdictBadge";
 
 const verificationResultSchema = z.object({
   status: z.enum(["VERIFIED", "FLAGGED", "UNAVAILABLE"]),
   reason: z.string().optional(),
   data: z.record(z.string(), z.unknown()).optional(),
+  checks: z
+    .array(
+      z.object({
+        check: z.string(),
+        status: z.enum(["pass", "fail", "warning", "unavailable"]),
+        reason: z.string(),
+      }),
+    )
+    .optional(),
 });
 
 type VerificationResult = z.infer<typeof verificationResultSchema>;
@@ -17,6 +30,13 @@ type BatchRow = {
   result: VerificationResult;
   hash: string;
 };
+
+const sampleCertificates = [
+  ["UltraTech Ariyalur (50,000 TPA)", "CPCB-PUB-TN-50000"],
+  ["J.H.A Industries Tirunelveli", "CPCB-PUB-TN-1313"],
+  ["K.K. Plastic (1,200 TPA Cap)", "CPCB-PUB-TN-556"],
+  ["Shakti Plastic (2024 MPCB Case)", "CPCB-PUB-MH-665"],
+] as const;
 
 export default function CheckPage() {
   const [activeTab, setActiveTab] = useState<"single" | "batch">("single");
@@ -30,15 +50,8 @@ export default function CheckPage() {
   const [isBatchSubmitting, setIsBatchSubmitting] = useState(false);
   const [batchTimestamp, setBatchTimestamp] = useState<string | null>(null);
 
-  const sampleCertificates = [
-    ["UltraTech Ariyalur (50,000 TPA)", "CPCB-PUB-TN-50000"],
-    ["J.H.A Industries Tirunelveli", "CPCB-PUB-TN-1313"],
-    ["K.K. Plastic (1,200 TPA Cap)", "CPCB-PUB-TN-556"],
-    ["Shakti Plastic (2024 MPCB Case)", "CPCB-PUB-MH-665"],
-  ] as const;
-
-  function fillSampleCertificate(certId: string) {
-    setCertId(certId);
+  function fillSampleCertificate(sampleId: string) {
+    setCertId(sampleId);
     setResult(null);
     setError(null);
   }
@@ -85,8 +98,13 @@ export default function CheckPage() {
   }
 
   function getDataString(
-    result: VerificationResult,
-    key: "pwpName" | "ctoExpiry" | "pwpGstin" | "issuedQuantity" | "registeredCapacity",
+    verification: VerificationResult,
+    key:
+      | "pwpName"
+      | "ctoExpiry"
+      | "pwpGstin"
+      | "issuedQuantity"
+      | "registeredCapacity",
   ): string | null {
     const recordKey = {
       pwpName: "pwpName",
@@ -95,7 +113,7 @@ export default function CheckPage() {
       issuedQuantity: "issuedLast12MonthsMT",
       registeredCapacity: "registeredCapacityMT",
     }[key];
-    const value = result.data?.[key] ?? result.data?.[recordKey];
+    const value = verification.data?.[key] ?? verification.data?.[recordKey];
     return typeof value === "string" || typeof value === "number"
       ? String(value)
       : null;
@@ -188,9 +206,13 @@ export default function CheckPage() {
       generatedAt: batchTimestamp ?? new Date().toISOString(),
       methodology: "EPR Certificate Verification Methodology v1.0",
       summary: {
-        verified: batchRows.filter((row) => row.result.status === "VERIFIED").length,
-        flagged: batchRows.filter((row) => row.result.status === "FLAGGED").length,
-        unavailable: batchRows.filter((row) => row.result.status === "UNAVAILABLE").length,
+        verified: batchRows.filter((row) => row.result.status === "VERIFIED")
+          .length,
+        flagged: batchRows.filter((row) => row.result.status === "FLAGGED")
+          .length,
+        unavailable: batchRows.filter(
+          (row) => row.result.status === "UNAVAILABLE",
+        ).length,
         total: batchRows.length,
         totalTonnage: batchRows.reduce((sum, row) => {
           const quantity = Number(getDataString(row.result, "issuedQuantity"));
@@ -254,180 +276,207 @@ export default function CheckPage() {
     }
   }
 
+  function verifyAnother() {
+    setCertId("");
+    setResult(null);
+    setError(null);
+  }
+
   return (
-    <main className="app-shell min-h-screen px-4 py-12 sm:py-16">
-      <div className="mx-auto max-w-5xl">
-        <nav
-          aria-label="Verification modes"
-          className="mx-auto mb-4 flex max-w-md rounded-xl border border-slate-200 bg-white p-1"
-        >
+    <main className="app-main">
+      <div className="content-width content-width--narrow">
+        <header className="page-heading">
+          <p className="eyebrow">Certificate lookup</p>
+          <h1>Verify a Certificate</h1>
+          <p>Review the available evidence and the reason behind the result.</p>
+        </header>
+
+        <nav className="segmented-control" aria-label="Verification modes">
           <button
             type="button"
+            aria-pressed={activeTab === "single"}
             onClick={() => setActiveTab("single")}
-            className={`flex-1 rounded-lg px-4 py-2 text-sm font-semibold ${
-              activeTab === "single"
-                ? "bg-emerald-800 text-white"
-                : "text-slate-600 hover:text-slate-950"
-            }`}
           >
-            Single Certificate
+            Single certificate
           </button>
           <button
             type="button"
+            aria-pressed={activeTab === "batch"}
             onClick={() => setActiveTab("batch")}
-            className={`flex-1 rounded-lg px-4 py-2 text-sm font-semibold ${
-              activeTab === "batch"
-                ? "bg-emerald-800 text-white"
-                : "text-slate-600 hover:text-slate-950"
-            }`}
           >
-            Batch Verify
+            Batch verify
           </button>
         </nav>
 
         {activeTab === "single" ? (
-        <section className="mx-auto max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-          <p className="text-sm font-semibold uppercase tracking-[0.16em] text-emerald-800">
-            EPR Verify
-          </p>
-          <h1 className="mt-3 text-2xl font-semibold tracking-tight text-slate-950">
-            Certificate verification
-          </h1>
-          <p className="mt-2 text-sm leading-6 text-slate-600">
-            Enter a certificate ID to check its verification status.
-          </p>
+          <section className="panel" aria-label="Single certificate verification">
+            {!result ? (
+              <>
+                {isSubmitting ? (
+                  <ProgressBar />
+                ) : (
+                  <form onSubmit={handleSubmit} className="form-stack">
+                    <div>
+                      <label htmlFor="certId" className="field-label">
+                        Certificate ID
+                      </label>
+                      <input
+                        id="certId"
+                        name="certId"
+                        type="text"
+                        autoComplete="off"
+                        maxLength={128}
+                        required
+                        value={certId}
+                        onChange={(event) => setCertId(event.target.value)}
+                        className="field"
+                        placeholder="Enter certificate ID (e.g., CERT-MH-2024-004521)"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className="btn btn--primary btn--full"
+                    >
+                      Verify <span aria-hidden="true">→</span>
+                    </button>
+                  </form>
+                )}
 
-          <form onSubmit={handleSubmit} className="mt-6">
-            <label
-              htmlFor="certId"
-              className="block text-sm font-medium text-slate-900"
-            >
-              Certificate ID
-            </label>
-            <input
-              id="certId"
-              name="certId"
-              type="text"
-              autoComplete="off"
-              maxLength={128}
-              required
-              value={certId}
-              onChange={(event) => setCertId(event.target.value)}
-              className="mt-2 min-h-12 w-full rounded-lg border border-slate-300 px-3 text-slate-950 outline-none transition placeholder:text-slate-400 focus:border-emerald-700 focus:ring-4 focus:ring-emerald-700/10"
-              placeholder="Enter certificate ID"
-            />
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-emerald-800 px-4 font-semibold text-white transition hover:bg-emerald-900 disabled:cursor-wait disabled:opacity-70"
-            >
-              {isSubmitting && (
-                <span
-                  aria-hidden="true"
-                  className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white"
-                />
-              )}
-              {isSubmitting ? "Verifying..." : "Verify"}
-            </button>
-          </form>
+                {error ? (
+                  <p role="alert" className="alert alert--warning mt-4">
+                    {error}
+                  </p>
+                ) : null}
 
-          <div
-            aria-label="Sample certificate IDs"
-            className="mt-3 flex flex-wrap gap-2"
-          >
-            {sampleCertificates.map(([label, sampleId]) => (
-              <button
-                key={sampleId}
-                type="button"
-                onClick={() => fillSampleCertificate(sampleId)}
-                className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 transition hover:border-emerald-400 hover:bg-emerald-100"
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+                {!isSubmitting ? (
+                  <>
+                    <p className="mt-4 text-center text-xs text-muted">
+                      Or choose a sample certificate ID
+                    </p>
+                    <div className="sample-list mt-3">
+                      {sampleCertificates.map(([label, sampleId]) => (
+                        <button
+                          key={sampleId}
+                          type="button"
+                          className="sample-chip"
+                          onClick={() => fillSampleCertificate(sampleId)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                ) : null}
+              </>
+            ) : (
+              <div aria-live="polite">
+                <div className="result-heading">
+                  <VerdictBadge verdict={result.status} size="large" />
+                  <button
+                    type="button"
+                    className="btn btn--ghost"
+                    onClick={verifyAnother}
+                  >
+                    Verify another
+                  </button>
+                </div>
 
-          {error && (
-            <p
-              role="alert"
-              className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
-            >
-              {error}
-            </p>
-          )}
+                <dl className="result-details mt-5">
+                  <div>
+                    <dt>Certificate ID</dt>
+                    <dd className="font-mono">{certId}</dd>
+                  </div>
+                  {typeof result.data?.piboName === "string" ? (
+                    <div>
+                      <dt>Company</dt>
+                      <dd>{result.data.piboName}</dd>
+                    </div>
+                  ) : null}
+                  {typeof result.data?.recycledContent === "string" ||
+                  typeof result.data?.recycledContent === "number" ? (
+                    <div>
+                      <dt>Recycled content</dt>
+                      <dd>{String(result.data.recycledContent)}</dd>
+                    </div>
+                  ) : null}
+                </dl>
 
-          {result && (
-            <section
-              aria-live="polite"
-              className={`mt-5 rounded-lg border p-4 ${
-                result.status === "VERIFIED"
-                  ? "border-emerald-300 bg-emerald-50"
-                  : result.status === "FLAGGED"
-                    ? "border-red-300 bg-red-50"
-                    : "border-amber-300 bg-amber-50"
-              }`}
-            >
-              <p
-                className={`font-semibold ${
-                  result.status === "VERIFIED"
-                    ? "text-emerald-800"
-                    : result.status === "FLAGGED"
-                      ? "text-red-800"
-                      : "text-amber-800"
-                }`}
-              >
-                {result.status}
-              </p>
-              {result.status !== "VERIFIED" && (
-                <p className="mt-1 text-sm leading-6 text-slate-900">
-                  {result.reason ?? "No reason provided."}
-                </p>
-              )}
-            </section>
-          )}
-        </section>
+                {result.reason ? (
+                  <p className="result-reason mt-4">{result.reason}</p>
+                ) : result.status === "VERIFIED" ? (
+                  <p className="result-reason mt-4">
+                    The configured required checks passed. This does not
+                    independently confirm physical recycling.
+                  </p>
+                ) : null}
+
+                <section className="mt-6" aria-labelledby="check-results-heading">
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <h2 id="check-results-heading" className="section-title">
+                      Check results
+                    </h2>
+                    <span className="text-xs text-muted">
+                      {result.checks?.length ?? 0} detailed results
+                    </span>
+                  </div>
+                  {result.checks?.length ? (
+                    <div className="check-grid">
+                      {result.checks.map((check) => (
+                        <CheckResultCard
+                          key={check.check}
+                          check={check.check}
+                          status={check.status}
+                          reason={check.reason}
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="panel panel--compact text-sm text-secondary">
+                      Per-check details were not returned for this result.
+                    </p>
+                  )}
+                </section>
+              </div>
+            )}
+          </section>
         ) : (
-          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-            <p className="text-sm font-semibold uppercase tracking-[0.16em] text-emerald-800">
-              Batch Verification
-            </p>
-            <h1 className="mt-3 text-2xl font-semibold tracking-tight text-slate-950">
-              Batch Verify (CSV / Paste List)
-            </h1>
-            <p className="mt-2 text-sm leading-6 text-slate-600">
-              Paste up to 25 IDs separated by commas or newlines, or upload a CSV
-              with a <code>cert_id</code> column.
-            </p>
+          <section className="panel" aria-labelledby="batch-heading">
+            <div className="mb-5">
+              <p className="eyebrow">Batch verification</p>
+              <h2 id="batch-heading" className="section-title">
+                Verify a list
+              </h2>
+              <p className="section-description">
+                Enter up to 25 IDs separated by commas or newlines, or upload a
+                CSV with a <code>cert_id</code> column.
+              </p>
+            </div>
+
             <a
               href="/sample-audit-batch.csv"
               download
-              className="mt-3 inline-block text-sm font-semibold text-emerald-800 underline underline-offset-2 hover:text-emerald-950"
+              className="text-blue text-sm font-semibold underline underline-offset-4"
             >
-              Download Fact-Checked CPCB Batch (.csv)
+              Download sample CSV
             </a>
 
-            <div className="mt-6 grid gap-4 md:grid-cols-[1fr_220px]">
+            <div className="mt-5 grid gap-4 md:grid-cols-[1fr_240px]">
               <div>
-                <label
-                  htmlFor="batchIds"
-                  className="block text-sm font-medium text-slate-900"
-                >
+                <label htmlFor="batchIds" className="field-label">
                   Certificate IDs
                 </label>
                 <textarea
                   id="batchIds"
                   value={batchInput}
                   onChange={(event) => setBatchInput(event.target.value)}
-                  rows={7}
-                  placeholder={"CPCB-EPR-2026-VALID01\nCPCB-EPR-2026-FAKE02"}
-                  className="mt-2 w-full resize-y rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-950 outline-none focus:border-emerald-700 focus:ring-4 focus:ring-emerald-700/10"
+                  rows={6}
+                  placeholder={"CERT-001\nCERT-002"}
+                  className="textarea"
                 />
               </div>
               <div>
-                <label
-                  htmlFor="csvUpload"
-                  className="block text-sm font-medium text-slate-900"
-                >
+                <label htmlFor="csvUpload" className="field-label">
                   Upload CSV
                 </label>
                 <input
@@ -438,8 +487,11 @@ export default function CheckPage() {
                     const file = event.target.files?.[0];
                     if (file) void parseCsvFile(file);
                   }}
-                  className="mt-2 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm file:mr-3 file:border-0 file:bg-emerald-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-emerald-800"
+                  className="file-field"
                 />
+                <p className="mt-2 text-xs text-muted">
+                  Up to 25 certificate IDs.
+                </p>
               </div>
             </div>
 
@@ -447,110 +499,89 @@ export default function CheckPage() {
               type="button"
               disabled={isBatchSubmitting}
               onClick={() => void handleBatchVerify()}
-              className="mt-4 flex min-h-12 w-full items-center justify-center rounded-lg bg-emerald-800 px-4 font-semibold text-white transition hover:bg-emerald-900 disabled:cursor-wait disabled:opacity-70"
+              className="btn btn--primary btn--full mt-4"
             >
-              {isBatchSubmitting
-                ? `Verifying sequentially... ${batchRows.length}/${parseCertificateIds(batchInput).length}`
-                : "Verify Batch"}
+              {isBatchSubmitting ? "Verifying batch…" : "Verify batch"}
             </button>
 
-            {batchError && (
-              <p
-                role="alert"
-                className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
-              >
+            {isBatchSubmitting ? (
+              <ProgressBar />
+            ) : null}
+
+            {batchError ? (
+              <p role="alert" className="alert alert--warning mt-4">
                 {batchError}
               </p>
-            )}
+            ) : null}
 
-            {batchRows.length > 0 && (
+            {batchRows.length > 0 ? (
               <>
-                {(() => {
-                  const verified = batchRows.filter(
-                    (row) => row.result.status === "VERIFIED",
-                  ).length;
-                  const flagged = batchRows.filter(
-                    (row) => row.result.status === "FLAGGED",
-                  ).length;
-                  const unavailable = batchRows.filter(
-                    (row) => row.result.status === "UNAVAILABLE",
-                  ).length;
-                  const totalTonnage = batchRows.reduce((sum, row) => {
-                    const quantity = Number(
-                      getDataString(row.result, "issuedQuantity"),
-                    );
-                    return sum + (Number.isFinite(quantity) ? quantity : 0);
-                  }, 0);
-                  return (
-                    <div className="mt-6 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-xl bg-slate-100 px-4 py-3 text-sm font-semibold text-slate-950">
-                      <span className="text-emerald-800">{verified} Verified</span>
-                      <span aria-hidden="true" className="text-slate-400">|</span>
-                      <span className="text-red-800">{flagged} Flagged</span>
-                      <span aria-hidden="true" className="text-slate-400">|</span>
-                      <span className="text-amber-800">{unavailable} Unavailable</span>
-                      <span aria-hidden="true" className="text-slate-400">|</span>
-                      <span>{totalTonnage.toLocaleString()} MT Total Tonnage</span>
-                      <span className="sr-only">{batchRows.length} Total</span>
-                    </div>
-                  );
-                })()}
+                <div className="batch-summary mt-6">
+                  <span className="inline-status text-green">
+                    <StatusDot tone="green" />
+                    {batchRows.filter((row) => row.result.status === "VERIFIED")
+                      .length}{" "}
+                    Verified
+                  </span>
+                  <span className="inline-status text-red">
+                    <StatusDot tone="red" />
+                    {batchRows.filter((row) => row.result.status === "FLAGGED")
+                      .length}{" "}
+                    Flagged
+                  </span>
+                  <span className="inline-status text-amber">
+                    <StatusDot tone="amber" />
+                    {
+                      batchRows.filter(
+                        (row) => row.result.status === "UNAVAILABLE",
+                      ).length
+                    }{" "}
+                    Unavailable
+                  </span>
+                  <span className="text-secondary">
+                    {batchRows.length} total
+                  </span>
+                </div>
 
-                <div className="mt-4 flex flex-wrap gap-2">
+                <div className="batch-actions mt-4">
                   <button
                     type="button"
                     onClick={downloadAuditJson}
-                    className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-slate-50"
+                    className="btn btn--secondary"
                   >
-                    Download Audit Summary (JSON)
+                    Download audit JSON
                   </button>
                   <button
                     type="button"
                     onClick={() => window.print()}
-                    className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700"
+                    className="btn btn--secondary"
                   >
-                    Print PDF
+                    Print report
                   </button>
                 </div>
 
-                <div className="mt-5 overflow-x-auto">
-                  <table className="w-full min-w-[900px] border-collapse text-left text-sm">
+                <div className="table-scroll mt-5">
+                  <table className="data-table batch-table">
                     <thead>
-                      <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
-                        <th className="px-3 py-3">Certificate ID</th>
-                        <th className="px-3 py-3">Processor Name</th>
-                        <th className="px-3 py-3">CTO Status</th>
-                        <th className="px-3 py-3">GST Status</th>
-                        <th className="px-3 py-3">Capacity Check</th>
-                        <th className="px-3 py-3">Verdict</th>
+                      <tr>
+                        <th scope="col">Certificate ID</th>
+                        <th scope="col">Processor</th>
+                        <th scope="col">CTO</th>
+                        <th scope="col">GSTIN</th>
+                        <th scope="col">Capacity</th>
+                        <th scope="col">Verdict</th>
                       </tr>
                     </thead>
                     <tbody>
                       {batchRows.map((row) => (
-                        <tr key={row.certId} className="border-b border-slate-100">
-                          <td className="px-3 py-3 font-medium text-slate-950">
-                            {row.certId}
-                          </td>
-                          <td className="px-3 py-3">{getProcessorName(row)}</td>
-                          <td className="px-3 py-3">{getCtoStatus(row)}</td>
-                          <td className="px-3 py-3">{getGstStatus(row)}</td>
-                          <td className="px-3 py-3">{getCapacityStatus(row)}</td>
-                          <td className="px-3 py-3">
-                            <span
-                              className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${
-                                row.result.status === "VERIFIED"
-                                  ? "bg-emerald-100 text-emerald-800"
-                                  : row.result.status === "FLAGGED"
-                                    ? "bg-red-100 text-red-800"
-                                    : "bg-amber-100 text-amber-800"
-                              }`}
-                            >
-                              {row.result.status}
-                            </span>
-                            {row.result.reason && (
-                              <span className="ml-2 text-xs text-slate-700">
-                                {row.result.reason}
-                              </span>
-                            )}
+                        <tr key={row.certId}>
+                          <td className="data-table__primary">{row.certId}</td>
+                          <td>{getProcessorName(row)}</td>
+                          <td>{getCtoStatus(row)}</td>
+                          <td>{getGstStatus(row)}</td>
+                          <td>{getCapacityStatus(row)}</td>
+                          <td>
+                            <VerdictBadge verdict={row.result.status} />
                           </td>
                         </tr>
                       ))}
@@ -558,13 +589,13 @@ export default function CheckPage() {
                   </table>
                 </div>
               </>
-            )}
+            ) : null}
           </section>
         )}
       </div>
 
-      {batchRows.length > 0 && (
-        <section className="print-dossier">
+      {batchRows.length > 0 ? (
+        <section className="print-dossier" aria-label="Verification dossier">
           <h1>Verification Dossier</h1>
           <p>Generated: {batchTimestamp ?? new Date().toISOString()}</p>
           <p>Methodology: EPR Certificate Verification Methodology v1.0</p>
@@ -582,56 +613,17 @@ export default function CheckPage() {
                 <tr key={row.certId}>
                   <td>{row.certId}</td>
                   <td>{getProcessorName(row)}</td>
-                  <td>{row.result.status}{row.result.reason ? ` — ${row.result.reason}` : ""}</td>
+                  <td>
+                    {row.result.status}
+                    {row.result.reason ? ` — ${row.result.reason}` : ""}
+                  </td>
                   <td>{row.hash}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </section>
-      )}
-
-      <style jsx global>{`
-        .print-dossier {
-          display: none;
-        }
-        @media print {
-          @page {
-            size: A4 landscape;
-            margin: 12mm;
-          }
-          .app-shell {
-            display: none !important;
-          }
-          .print-dossier {
-            display: block;
-            color: #0f172a;
-            font-family: Arial, sans-serif;
-          }
-          .print-dossier h1 {
-            font-size: 22px;
-            margin: 0 0 8px;
-          }
-          .print-dossier p {
-            font-size: 12px;
-            margin: 3px 0;
-          }
-          .print-dossier table {
-            width: 100%;
-            margin-top: 16px;
-            border-collapse: collapse;
-            font-size: 10px;
-          }
-          .print-dossier th,
-          .print-dossier td {
-            border: 1px solid #94a3b8;
-            padding: 6px;
-            text-align: left;
-            vertical-align: top;
-            word-break: break-word;
-          }
-        }
-      `}</style>
+      ) : null}
     </main>
   );
 }

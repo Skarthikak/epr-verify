@@ -9,10 +9,10 @@ export function Table({
   ...props
 }: HTMLAttributes<HTMLTableElement>) {
   return (
-    <div className="w-full overflow-x-auto">
+    <div className="ui-table-scroll">
       <table
         data-slot="table"
-        className={`w-full caption-bottom text-sm ${className}`}
+        className={`ui-table ${className}`}
         {...props}
       />
     </div>
@@ -26,7 +26,7 @@ export function TableHeader({
   return (
     <thead
       data-slot="table-header"
-      className={`[&_tr]:border-b [&_tr]:border-slate-200 ${className}`}
+      className={`ui-table__header ${className}`}
       {...props}
     />
   );
@@ -39,7 +39,7 @@ export function TableBody({
   return (
     <tbody
       data-slot="table-body"
-      className={`[&_tr:last-child]:border-0 ${className}`}
+      className={`ui-table__body ${className}`}
       {...props}
     />
   );
@@ -52,7 +52,7 @@ export function TableRow({
   return (
     <tr
       data-slot="table-row"
-      className={`border-b border-slate-100 transition-colors ${className}`}
+      className={`ui-table__row ${className}`}
       {...props}
     />
   );
@@ -65,7 +65,7 @@ export function TableHead({
   return (
     <th
       data-slot="table-head"
-      className={`h-12 px-4 text-left align-middle text-xs font-semibold uppercase tracking-wide text-slate-500 ${className}`}
+      className={`ui-table__head ${className}`}
       {...props}
     />
   );
@@ -78,7 +78,7 @@ export function TableCell({
   return (
     <td
       data-slot="table-cell"
-      className={`p-4 align-middle ${className}`}
+      className={`ui-table__cell ${className}`}
       {...props}
     />
   );

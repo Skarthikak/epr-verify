@@ -1,11 +1,4 @@
-import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import VerdictBadge from "@/components/VerdictBadge";
 
 type CertificatePageProps = {
   params: Promise<{ id: string }>;
@@ -28,55 +21,64 @@ export default async function CertificatePage({
   )}`;
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4 py-8 sm:py-12">
-      <Card className="w-full max-w-md overflow-hidden">
-        <div className="h-1.5 bg-emerald-700" aria-hidden="true" />
-        <CardHeader className="px-6 pb-5 pt-7 sm:px-8">
-          <p className="text-sm font-semibold uppercase tracking-[0.16em] text-emerald-800">
-            {certificate.brandName}
-          </p>
-          <CardTitle className="pt-1 text-2xl">Certificate details</CardTitle>
-          <CardDescription>
-            Public verification information for this certificate.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="px-6 pb-7 sm:px-8">
-          <Badge
-            variant={certificate.compliant ? "default" : "destructive"}
-            className="px-3 py-1 text-sm"
-          >
-            EPR Status: {certificate.compliant ? "Compliant" : "Non-Compliant"}
-          </Badge>
+    <main className="app-main app-main--center">
+      <div className="content-width content-width--compact">
+        <p className="qr-header">{certificate.brandName}</p>
+        <div className="flex justify-center">
+          <VerdictBadge
+            verdict={certificate.compliant ? "VERIFIED" : "FLAGGED"}
+            size="large"
+          />
+        </div>
+        <p className="qr-summary">
+          Sample status · {certificate.processor}
+        </p>
 
-          <dl className="mt-7 divide-y divide-slate-100">
-            <div className="flex items-start justify-between gap-4 py-4 first:pt-0">
-              <dt className="text-sm text-slate-500">Recycled Content</dt>
-              <dd className="text-right text-sm font-semibold text-slate-950">
-                {certificate.recycledContent}
-              </dd>
+        <section className="panel" aria-label="Certificate details">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h1 className="section-title">Certificate details</h1>
+            <span className="sample-note">Demo data</span>
+          </div>
+          <dl className="detail-list">
+            <div className="detail-row">
+              <dt>Certificate ID</dt>
+              <dd className="monospace">{id}</dd>
             </div>
-            <div className="flex items-start justify-between gap-4 py-4">
-              <dt className="text-sm text-slate-500">Last Verified</dt>
-              <dd className="text-right text-sm font-medium text-slate-900">
-                {certificate.lastVerified}
-              </dd>
+            <div className="detail-row">
+              <dt>Company</dt>
+              <dd>{certificate.processor}</dd>
             </div>
-            <div className="flex items-start justify-between gap-4 py-4 last:pb-0">
-              <dt className="text-sm text-slate-500">Processor</dt>
-              <dd className="max-w-[65%] text-right text-sm font-medium text-slate-900">
-                {certificate.processor}
-              </dd>
+            <div className="detail-row">
+              <dt>Recycled content</dt>
+              <dd>{certificate.recycledContent}</dd>
+            </div>
+            <div className="detail-row">
+              <dt>Sample date</dt>
+              <dd>{certificate.lastVerified}</dd>
+            </div>
+            <div className="detail-row">
+              <dt>Fingerprint</dt>
+              <dd className="monospace">Not available in demo</dd>
             </div>
           </dl>
+        </section>
 
-          <a
-            href={reportHref}
-            className="mt-7 flex min-h-11 w-full items-center justify-center rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-800 transition hover:border-emerald-700 hover:text-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
-          >
-            Report Issue
-          </a>
-        </CardContent>
-      </Card>
+        <section className="mt-6" aria-labelledby="what-this-means">
+          <h2 id="what-this-means" className="text-sm font-bold">
+            What does this mean?
+          </h2>
+          <p className="qr-explanation mt-2">
+            This page displays sample content, not a live check against
+            government records. A sample verdict does not confirm that physical
+            recycling occurred.
+          </p>
+        </section>
+
+        <a href={reportHref} className="btn btn--secondary btn--full mt-6">
+          Report issue
+        </a>
+        <p className="qr-powered">Powered by EPR Verify</p>
+      </div>
     </main>
   );
 }
