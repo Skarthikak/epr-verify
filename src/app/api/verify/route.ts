@@ -1,7 +1,10 @@
 import { verifyRequestSchema } from "@/schemas/api";
 import { readJsonBody, logServerError } from "@/lib/security/request";
 import { rateLimitRequest } from "@/lib/security/rate-limiter";
-import { verifyCertificate } from "@/lib/verify";
+import {
+  getSeedCertificateResult,
+  verifyCertificate,
+} from "@/lib/verify/engine";
 import { getDb } from "@/lib/db";
 import { certificates } from "@/lib/schema";
 import { eq } from "drizzle-orm";
@@ -40,8 +43,12 @@ export async function POST(request: Request) {
     }
 
     const certId = parsed.data.certId.trim();
-    if (/^TEST-00[1-4]$/.test(certId.toUpperCase())) {
-      // Seed fixtures are handled below by the verification engine.
+    const seedResult = getSeedCertificateResult(certId);
+    if (seedResult) {
+      return Response.json(seedResult, {
+        status: 200,
+        headers: { "Cache-Control": "no-store" },
+      });
     } else if (process.env.DATABASE_URL) {
       try {
         const [record] = await getDb()
@@ -65,12 +72,12 @@ export async function POST(request: Request) {
         return Response.json(
           {
             status: "UNAVAILABLE",
-            reason: "Verification evidence is temporarily unavailable.",
+            message: "Database temporarily unreachable. Try again later.",
           },
           { status: 200, headers: { "Cache-Control": "no-store" } },
         );
       }
-    } else if (!/^TEST-00[1-4]$/.test(certId.toUpperCase())) {
+    } else {
       return Response.json(
         {
           status: "not_found",
@@ -97,6 +104,8 @@ export async function POST(request: Request) {
     return Response.json({
       status: result.status,
       ...(result.reason ? { reason: result.reason } : {}),
+      ...(result.message ? { message: result.message } : {}),
+      ...(result.hint ? { hint: result.hint } : {}),
       ...(result.data ? { data: result.data } : {}),
       ...(result.checks ? { checks: result.checks } : {}),
     });
@@ -105,7 +114,7 @@ export async function POST(request: Request) {
     return Response.json(
       {
         status: "UNAVAILABLE",
-        reason: "Verification evidence is temporarily unavailable.",
+        message: "Database temporarily unreachable. Try again later.",
       },
       { status: 200, headers: { "Cache-Control": "no-store" } },
     );

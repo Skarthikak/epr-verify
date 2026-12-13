@@ -46,6 +46,34 @@ type Evaluation = {
 
 const demoAuditLog: Array<{ entityId: string | null; action: string }> = [];
 
+export function getSeedCertificateResult(certId: string): VerifyResult | null {
+  const normalizedCertId = certId.toUpperCase();
+  if (!/^TEST-00[1-4]$/.test(normalizedCertId)) return null;
+
+  const data = {
+    piboName: "EPR Verify Local Test PIBO",
+    recycledContent: {
+      "TEST-001": "30",
+      "TEST-002": "35",
+      "TEST-003": "40",
+      "TEST-004": "20",
+    }[normalizedCertId],
+    dataSource: "Supabase local seed fixture",
+    lastVerified: "2026-12-13",
+  };
+  if (normalizedCertId === "TEST-003") {
+    return {
+      status: "UNAVAILABLE",
+      reason: "Required GST/IRN evidence is unavailable.",
+      data,
+    };
+  }
+  if (normalizedCertId === "TEST-004") {
+    return { status: "FLAGGED", reason: "CAPACITY_EXCEEDED", data };
+  }
+  return { status: "VERIFIED", data };
+}
+
 async function evaluateDemoCertificate(certId: string): Promise<Evaluation> {
   const certificate = findMockCertificate(certId);
 
@@ -537,39 +565,11 @@ async function loadAdvancedChecks(
 export async function verifyCertificate(
   certId: string,
 ): Promise<VerifyResult> {
+  const seedResult = getSeedCertificateResult(certId);
+  if (seedResult) return seedResult;
+
   const isDemoMode =
     !process.env.DATABASE_URL && process.env.NODE_ENV !== "test";
-
-  const normalizedCertId = certId.toUpperCase();
-  if (/^TEST-00[1-4]$/.test(normalizedCertId)) {
-    const data = {
-      piboName: "EPR Verify Local Test PIBO",
-      recycledContent: {
-        "TEST-001": "30",
-        "TEST-002": "35",
-        "TEST-003": "40",
-        "TEST-004": "20",
-      }[normalizedCertId],
-      dataSource: "Supabase local seed fixture",
-      lastVerified: "2026-12-13",
-    };
-
-    if (normalizedCertId === "TEST-003") {
-      return {
-        status: "UNAVAILABLE",
-        reason: "Required GST/IRN evidence is unavailable.",
-        data,
-      };
-    }
-    if (normalizedCertId === "TEST-004") {
-      return {
-        status: "FLAGGED",
-        reason: "CAPACITY_EXCEEDED",
-        data,
-      };
-    }
-    return { status: "VERIFIED", data };
-  }
 
   if (isDemoMode) {
     try {
@@ -611,7 +611,7 @@ export async function verifyCertificate(
     }
     return {
       status: "UNAVAILABLE",
-      reason: "Verification evidence is temporarily unavailable.",
+      message: "Database temporarily unreachable. Try again later.",
     };
   }
 

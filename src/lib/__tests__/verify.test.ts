@@ -119,8 +119,35 @@ describe("verifyCertificate flagged paths", () => {
       try {
         await expect(verifyCertificate("CERT-FAIL")).resolves.toMatchObject({
           status: "UNAVAILABLE",
-          reason: "Verification evidence is temporarily unavailable.",
+          message: "Database temporarily unreachable. Try again later.",
         });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("short-circuits seed samples before database access in production mode", async () => {
+      vi.stubEnv("DATABASE_URL", "postgres://fixture.invalid/epr");
+      vi.stubEnv("NODE_ENV", "production");
+      getDbMock.mockImplementation(() => {
+        throw new Error("database should not be queried for samples");
+      });
+
+      try {
+        await expect(verifyCertificate("TEST-001")).resolves.toMatchObject({
+          status: "VERIFIED",
+        });
+        await expect(verifyCertificate("TEST-002")).resolves.toMatchObject({
+          status: "VERIFIED",
+        });
+        await expect(verifyCertificate("TEST-003")).resolves.toMatchObject({
+          status: "UNAVAILABLE",
+        });
+        await expect(verifyCertificate("TEST-004")).resolves.toMatchObject({
+          status: "FLAGGED",
+          reason: "CAPACITY_EXCEEDED",
+        });
+        expect(getDbMock).not.toHaveBeenCalled();
       } finally {
         vi.unstubAllEnvs();
       }
