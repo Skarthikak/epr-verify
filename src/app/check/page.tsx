@@ -407,10 +407,10 @@ export default function CheckPage() {
                 {result.status === "not_found" ? (
                   <>
                     <p className="result-reason mt-4">
-                      This certificate ID isn't in our records yet.
+                      This certificate ID isn&apos;t in our records yet.
                     </p>
                     <p className="mt-3 text-sm text-secondary">
-                      It may be a valid certificate that hasn't been indexed,
+                      It may be a valid certificate that hasn&apos;t been indexed,
                       or the ID may have a typo. Double-check and try again.
                     </p>
                   </>

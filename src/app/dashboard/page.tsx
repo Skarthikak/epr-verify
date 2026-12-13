@@ -15,18 +15,16 @@ const categoryTargets = [
 
 export default function DashboardPage() {
   const router = useRouter();
-  const [isAuthorized, setIsAuthorized] = useState<boolean | null>(null);
-
   const supabaseConfigured = Boolean(
     process.env.NEXT_PUBLIC_SUPABASE_URL &&
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
   );
+  const [isAuthorized, setIsAuthorized] = useState<boolean | null>(
+    supabaseConfigured ? null : true,
+  );
 
   useEffect(() => {
-    if (!supabaseConfigured) {
-      setIsAuthorized(true);
-      return;
-    }
+    if (!supabaseConfigured) return;
 
     let cancelled = false;
     void createSupabaseBrowserClient()
