@@ -7,6 +7,25 @@ export const runtime = "nodejs";
 
 export async function POST(request: Request) {
   try {
+    if (request.headers.has("x-middleware-subrequest")) {
+      return Response.json(
+        { error: "Forbidden." },
+        { status: 400, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    const origin = request.headers.get("origin");
+    if (origin) {
+      const allowedOrigin =
+        process.env.APP_ORIGIN || new URL(request.url).origin;
+      if (!allowedOrigin || origin !== allowedOrigin) {
+        return Response.json(
+          { error: "Forbidden." },
+          { status: 403, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+    }
+
     const body = await readJsonBody(request);
     if (!body.ok) {
       return Response.json({ error: "Invalid request." }, { status: 400 });
