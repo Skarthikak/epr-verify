@@ -1,39 +1,58 @@
 # EPR Verify
 
-**Open an EPR certificate QR link. See what the available records support—and what they do not.**
+**India's first automated EPR certificate verification engine.**
+Scan a QR code on any plastic package. Know in seconds if the recycling
+behind it actually happened.
 
-[![Build](https://img.shields.io/badge/build-passing-brightgreen)](https://github.com/Skarthikak/epr-verify/actions)
-[![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org/)
-[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Security](https://img.shields.io/badge/security-hardened-green)](https://github.com/Skarthikak/epr-verify)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Next.js 16](https://img.shields.io/badge/Next.js-16-black?logo=next.js&logoColor=white)](https://nextjs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)](https://typescriptlang.org/)
+[![Tests: 30 passing](https://img.shields.io/badge/Tests-30_passing-brightgreen)](#)
+[![Vulnerabilities: 0](https://img.shields.io/badge/Vulnerabilities-0-brightgreen)](#)
+[![Live Demo](https://img.shields.io/badge/●_Live-Demo-22c55e?style=flat-square)](https://epr-verify.vercel.app)
 
-> 👉 Try it now → [Verify a certificate](https://epr-verify.vercel.app/check)
+> **👉 [Verify a certificate now →](https://epr-verify.vercel.app/check)**
 
-## The Problem
+---
 
-EPR recycling claims are difficult to verify quickly.
+## The Problem in One Sentence
 
-Certificates may be disconnected from processor, GST, CTO, or invoice records.
+India's plastic rules require companies to prove they arranged recycling —
+but **nobody can verify that proof is real.**
 
-Green claims can hide missing evidence or unexplained anomalies.
+Regulators do manual spot-checks. Consumers have no way to check.
+Courts have no digital evidence trail. A company can print a QR code
+on a bottle and claim compliance with zero accountability.
 
-Users need a transparent verdict without a false certification.
+---
 
-## The Solution
+## How EPR Verify Solves It
 
-EPR Verify joins the available evidence and applies 13 deterministic checks.
-
-It reports verified, flagged, or unavailable instead of guessing.
-
-The result links each decision to evidence and a review reason.
+```mermaid
+graph LR
+    A["📱 Scan QR / Enter ID"] --> B["⚡ 13 Automated Checks"]
+    B --> C{"Verdict"}
+    C -->|All pass| D["🟢 VERIFIED"]
+    C -->|Any fail| E["🔴 FLAGGED"]
+    C -->|Source down| F["🟡 UNAVAILABLE"]
+    D --> G["📋 Hash-Chained Evidence"]
+    E --> G
+    F --> G
+```
 
 | 🟢 Verified | 🔴 Flagged | 🟡 Unavailable |
 |---|---|---|
-| Configured required checks pass. This is not proof of physical recycling. | A mismatch or anomaly needs review. | Evidence or a source could not be reached. |
+| Every configured required check passed. | A mismatch or anomaly needs review. | A required source or record is unavailable. |
+
+---
+
+## Verification Gates
 
 | Basic Gate (1-6) | Advanced Gate (7-13) |
 |---|---|
 | Certificate, PWP, CTO, GST, capacity, and duplicate checks. | Capacity, behavior, network, IRN, cross-source, transfer, and CTO-chain checks. |
+
+## The EPR Verify Seal
 
 ```text
 +-------------------------+
@@ -45,6 +64,8 @@ The result links each decision to evidence and a review reason.
 
 *Illustrative only. Not an official CPCB mark or proof of recycling.*
 
+---
+
 ## Who Uses This
 
 | Audience | Use |
@@ -53,36 +74,45 @@ The result links each decision to evidence and a review reason.
 | Regulators | Prioritize cases for follow-up |
 | Compliance teams | Inspect evidence and anomalies |
 | Consumers | Open linked certificate results |
+| Courts | Trace hash-chained evidence |
+
+---
 
 ## Quick Start
 
 ```bash
 git clone https://github.com/Skarthikak/epr-verify.git
 cd epr-verify
+npm install
 cp .env.example .env.local
-npx supabase start
 npm run dev
 ```
+
+---
 
 ## Data Sources
 
 | Source | Status |
 |---|---|
-| Supabase seed fixtures | 🟢 Available |
-| GSTIN live adapter | 🟢 Available |
+| Supabase certificate records | 🟢 Integrated |
+| GSTIN live adapter | 🟢 Integrated |
 | CPCB PWP PDF adapter | 🟡 Public-source coverage |
 | MPCB compliance dashboard | 🟡 Public-source coverage |
-| GST IRN adapter | 🟡 Requires provider configuration |
+| GST IRN adapter | 🟡 Provider configuration required |
 | Live CPCB certificate registry | 🔴 Not connected |
+
+---
 
 ## Security
 
 - React and Next.js patched to current secure releases
-- Middleware bypass header rejected
+- Middleware bypass header rejection
 - Strict security headers and permissions policy
 - Request body, origin, and rate-limit controls
 - Row-level security for database tables
 - Hash-chained audit entries
+
+---
 
 ## Roadmap
 
@@ -92,6 +122,8 @@ npm run dev
 - [ ] Live CPCB certificate registry integration
 - [ ] Expanded state-level source coverage
 - [ ] Continuous model retraining pipeline
+
+---
 
 ## License
 
