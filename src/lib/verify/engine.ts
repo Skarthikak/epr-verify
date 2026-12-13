@@ -54,6 +54,17 @@ async function evaluateDemoCertificate(certId: string): Promise<Evaluation> {
     };
   }
 
+  if (certId.toUpperCase() === "TEST-003") {
+    return {
+      entityId: certificate.certId,
+      result: {
+        status: "UNAVAILABLE",
+        reason: "Required GST/IRN evidence is unavailable.",
+        data: certificate,
+      },
+    };
+  }
+
   const flagged = (reason: string): Evaluation => ({
     entityId: certificate.certId,
     result: { status: "FLAGGED", reason, data: certificate },
@@ -131,6 +142,12 @@ async function evaluateCertificate(
       : {
           piboName: certificate.piboName,
           recycledContent: certificate.recycledContent,
+          ...(certificate.certId.startsWith("TEST-")
+            ? {
+                dataSource: "Supabase local seed fixture",
+                lastVerified: "2026-12-13",
+              }
+            : {}),
         };
   const flagged = (
     reason: string,
@@ -486,16 +503,26 @@ export async function verifyCertificate(
     !process.env.DATABASE_URL && process.env.NODE_ENV !== "test";
 
   if (isDemoMode) {
-    const evaluation = await evaluateDemoCertificate(certId);
-    const action =
-      evaluation.result.status === "VERIFIED"
-        ? "verification_verified"
-        : `verification_flagged:${evaluation.result.reason ?? "unknown"}`;
-    demoAuditLog.push({
-      entityId: evaluation.entityId,
-      action,
-    });
-    return evaluation.result;
+    try {
+      const evaluation = await evaluateDemoCertificate(certId);
+      const action =
+        evaluation.result.status === "VERIFIED"
+          ? "verification_verified"
+          : evaluation.result.status === "UNAVAILABLE"
+            ? "verification_unavailable"
+            : `verification_flagged:${evaluation.result.reason ?? "unknown"}`;
+      demoAuditLog.push({
+        entityId: evaluation.entityId,
+        action,
+      });
+      return evaluation.result;
+    } catch (error) {
+      logServerError("Demo verification evidence unavailable", error);
+      return {
+        status: "UNAVAILABLE",
+        reason: "Sample verification evidence is temporarily unavailable.",
+      };
+    }
   }
 
   let evaluation: Evaluation;
@@ -503,12 +530,20 @@ export async function verifyCertificate(
   try {
     evaluation = await evaluateCertificate(certId);
   } catch (error) {
-    await appendAuditEntry({
-      action: "verification_error",
-      targetTable: "certificates",
-      targetId: certId,
-    });
-    throw error;
+    logServerError("Certificate verification evidence unavailable", error);
+    try {
+      await appendAuditEntry({
+        action: "verification_error",
+        targetTable: "certificates",
+        targetId: certId,
+      });
+    } catch (auditError) {
+      logServerError("Verification audit unavailable", auditError);
+    }
+    return {
+      status: "UNAVAILABLE",
+      reason: "Verification evidence is temporarily unavailable.",
+    };
   }
 
   const { result } = evaluation;
@@ -525,54 +560,62 @@ export async function verifyCertificate(
       : result.status === "UNAVAILABLE"
         ? "unavailable"
         : "flagged";
-  await getDb()
-    .insert(verificationRuns)
-    .values({
-      certId,
-      initiatedBy: null,
-      checkResults: {
-        status: result.status,
-        checks: [
-          ...VERIFICATION_CHECKS.map((check, index) => {
-            const failedIndex = evaluation.failedCheck
-              ? VERIFICATION_CHECKS.indexOf(evaluation.failedCheck)
-              : -1;
-            return {
-              check,
+  try {
+    await getDb()
+      .insert(verificationRuns)
+      .values({
+        certId,
+        initiatedBy: null,
+        checkResults: {
+          status: result.status,
+          checks: [
+            ...VERIFICATION_CHECKS.map((check, index) => {
+              const failedIndex = evaluation.failedCheck
+                ? VERIFICATION_CHECKS.indexOf(evaluation.failedCheck)
+                : -1;
+              return {
+                check,
+                status:
+                  failedIndex === -1 || index < failedIndex
+                    ? "passed"
+                    : index === failedIndex
+                      ? result.status === "UNAVAILABLE"
+                        ? "unavailable"
+                        : "failed"
+                      : "not_run",
+              };
+            }),
+            ...(evaluation.advancedChecks ?? []).map((check) => ({
+              ...check,
               status:
-                failedIndex === -1 || index < failedIndex
+                check.status === "pass"
                   ? "passed"
-                  : index === failedIndex
-                    ? result.status === "UNAVAILABLE"
-                      ? "unavailable"
-                      : "failed"
-                    : "not_run",
-            };
-          }),
-          ...(evaluation.advancedChecks ?? []).map((check) => ({
-            ...check,
-            status:
-              check.status === "pass"
-                ? "passed"
-                : check.status === "fail"
-                  ? "failed"
-                  : check.status,
-          })),
-        ],
+                  : check.status === "fail"
+                    ? "failed"
+                    : check.status,
+            })),
+          ],
+          ...(result.reason ? { reason: result.reason } : {}),
+        },
+        verdict,
+      });
+  } catch (error) {
+    logServerError("Verification run persistence unavailable", error);
+  }
+  try {
+    await appendAuditEntry({
+      action,
+      targetTable: "certificates",
+      targetId: evaluation.entityId ?? certId,
+      newValues: {
+        certId,
+        verdict,
         ...(result.reason ? { reason: result.reason } : {}),
+        ...(result.checks ? { checks: result.checks } : {}),
       },
-      verdict,
     });
-  await appendAuditEntry({
-    action,
-    targetTable: "certificates",
-    targetId: evaluation.entityId ?? certId,
-    newValues: {
-      certId,
-      verdict,
-      ...(result.reason ? { reason: result.reason } : {}),
-      ...(result.checks ? { checks: result.checks } : {}),
-    },
-  });
+  } catch (error) {
+    logServerError("Verification audit unavailable", error);
+  }
   return result;
 }

@@ -32,10 +32,10 @@ type BatchRow = {
 };
 
 const sampleCertificates = [
-  ["UltraTech Ariyalur (50,000 TPA)", "CPCB-PUB-TN-50000"],
-  ["J.H.A Industries Tirunelveli", "CPCB-PUB-TN-1313"],
-  ["K.K. Plastic (1,200 TPA Cap)", "CPCB-PUB-TN-556"],
-  ["Shakti Plastic (2024 MPCB Case)", "CPCB-PUB-MH-665"],
+  ["Seed fixture — verified", "TEST-001"],
+  ["Seed fixture — verified", "TEST-002"],
+  ["Seed fixture — unavailable", "TEST-003"],
+  ["Seed fixture — flagged", "TEST-004"],
 ] as const;
 
 export default function CheckPage() {
@@ -398,6 +398,17 @@ export default function CheckPage() {
                     <div>
                       <dt>Recycled content</dt>
                       <dd>{String(result.data.recycledContent)}</dd>
+                    </div>
+                  ) : null}
+                  {typeof result.data?.dataSource === "string" ? (
+                    <div>
+                      <dt>Sample source</dt>
+                      <dd>
+                        Sample data: {result.data.dataSource}
+                        {typeof result.data.lastVerified === "string"
+                          ? ` — ${result.data.lastVerified}`
+                          : ""}
+                      </dd>
                     </div>
                   ) : null}
                 </dl>

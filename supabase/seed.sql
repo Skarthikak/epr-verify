@@ -103,3 +103,36 @@ on conflict (cert_id) do update set
   category = excluded.category,
   recycled_content = excluded.recycled_content,
   certificate_address = excluded.certificate_address;
+
+insert into public.certificates (
+  cert_id, pwp_id, pibo_id, status, issue_date, expiry_date, quantity_kg,
+  category, recycled_content, certificate_address
+) values
+  ('TEST-002',
+   'a1000000-0000-4000-8000-000000000001',
+   'a2000000-0000-4000-8000-000000000001',
+   'active', '2026-10-02T00:00:00Z', '2027-10-02T00:00:00Z',
+   2000, 'local-test-fixture', 35,
+   'Saidapet, Chennai, Tamil Nadu 600015'),
+  ('TEST-003',
+   'a1000000-0000-4000-8000-000000000001',
+   'a2000000-0000-4000-8000-000000000001',
+   'active', '2026-10-03T00:00:00Z', '2027-10-03T00:00:00Z',
+   3000, 'local-test-fixture', 40,
+   'Saidapet, Chennai, Tamil Nadu 600015'),
+  ('TEST-004',
+   'a1000000-0000-4000-8000-000000000001',
+   'a2000000-0000-4000-8000-000000000001',
+   'active', '2026-10-04T00:00:00Z', '2027-10-04T00:00:00Z',
+   150000000, 'local-test-fixture', 20,
+   'Saidapet, Chennai, Tamil Nadu 600015')
+on conflict (cert_id) do update set
+  pwp_id = excluded.pwp_id,
+  pibo_id = excluded.pibo_id,
+  status = excluded.status,
+  issue_date = excluded.issue_date,
+  expiry_date = excluded.expiry_date,
+  quantity_kg = excluded.quantity_kg,
+  category = excluded.category,
+  recycled_content = excluded.recycled_content,
+  certificate_address = excluded.certificate_address;

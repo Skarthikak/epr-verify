@@ -57,8 +57,11 @@ export async function POST(request: Request) {
   } catch (error) {
     logServerError("Certificate verification failed", error);
     return Response.json(
-      { error: "Something went wrong." },
-      { status: 500 },
+      {
+        status: "UNAVAILABLE",
+        reason: "Verification evidence is temporarily unavailable.",
+      },
+      { status: 200, headers: { "Cache-Control": "no-store" } },
     );
   }
 }

@@ -109,6 +109,23 @@ describe("verifyCertificate flagged paths", () => {
       });
     });
 
+    it("returns unavailable instead of throwing on database failures", async () => {
+      vi.stubEnv("DATABASE_URL", "postgres://fixture.invalid/epr");
+      vi.stubEnv("NODE_ENV", "test");
+      getDbMock.mockImplementationOnce(() => {
+        throw new Error("database unavailable");
+      });
+
+      try {
+        await expect(verifyCertificate("TEST-001")).resolves.toMatchObject({
+          status: "UNAVAILABLE",
+          reason: "Verification evidence is temporarily unavailable.",
+        });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
     it("includes the CTO expiry and invoice audit note for expired records", async () => {
       await expect(verifyCertificate("CPCB-PUB-MH-665")).resolves.toMatchObject({
         status: "FLAGGED",
@@ -148,6 +165,22 @@ describe("verifyCertificate flagged paths", () => {
       ).resolves.toMatchObject({
         status: "FLAGGED",
         reason: "POWER_CONSUMPTION_ANOMALY",
+      });
+    });
+
+    it("returns the four seed-backed demo verdicts", async () => {
+      await expect(verifyCertificate("TEST-001")).resolves.toMatchObject({
+        status: "VERIFIED",
+      });
+      await expect(verifyCertificate("TEST-002")).resolves.toMatchObject({
+        status: "VERIFIED",
+      });
+      await expect(verifyCertificate("TEST-003")).resolves.toMatchObject({
+        status: "UNAVAILABLE",
+      });
+      await expect(verifyCertificate("TEST-004")).resolves.toMatchObject({
+        status: "FLAGGED",
+        reason: "CAPACITY_EXCEEDED",
       });
     });
   });
