@@ -1,5 +1,4 @@
 import { loadEnvConfig } from "@next/env";
-import postgres from "postgres";
 import { z } from "zod";
 import { parseCpcbPwpPdf } from "../src/lib/adapters/cpcb/public-pwp-list";
 import {
@@ -14,6 +13,9 @@ const MPCB_DASHBOARD_URL =
   "https://manage.ecmpcb.in/public/dashboard/dist/index.html";
 const MPCB_SERVICES_URL = "https://manage.ecmpcb.in/services";
 const MAX_PDF_SIZE_BYTES = 25 * 1024 * 1024;
+const REST_BATCH_SIZE = 100;
+const REST_BATCH_DELAY_MS = 2_000;
+const TABLE_NOT_FOUND_MESSAGE = "Table not found. Run migration 008 first.";
 const isDryRun = process.argv.includes("--dry-run");
 
 const mpcbSummarySchema = z.object({
@@ -52,6 +54,43 @@ type SourceSummary = {
   totalDisposed: number;
   compliancePct: number;
 };
+
+type ExistingPwpRecord = {
+  unit_name: string;
+  state_code: string;
+  fact_check_status: string;
+};
+
+function delay(milliseconds: number) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+async function insertRestBatches(
+  endpoint: string,
+  records: Record<string, unknown>[],
+  headers: HeadersInit,
+  batchState: { hasWrittenBatch: boolean },
+): Promise<void> {
+  for (let offset = 0; offset < records.length; offset += REST_BATCH_SIZE) {
+    if (batchState.hasWrittenBatch) await delay(REST_BATCH_DELAY_MS);
+
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(records.slice(offset, offset + REST_BATCH_SIZE)),
+    });
+    if (response.status === 404) {
+      throw new Error(TABLE_NOT_FOUND_MESSAGE);
+    }
+    if (!response.ok) {
+      const details = await response.text();
+      throw new Error(
+        `Supabase REST returned HTTP ${response.status}: ${details}`,
+      );
+    }
+    batchState.hasWrittenBatch = true;
+  }
+}
 
 async function fetchWithTimeout(
   url: string,
@@ -248,87 +287,123 @@ async function main() {
     return;
   }
 
-  if (!process.env.DATABASE_URL) {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!supabaseUrl || !supabaseAnonKey) {
     throw new Error(
-      "DATABASE_URL is required. Use --dry-run to validate scraped public data without saving.",
+      "NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY are required. Use --dry-run to validate scraped public data without saving.",
     );
   }
 
-  const db = postgres(process.env.DATABASE_URL, {
-    max: 1,
-    connect_timeout: 15,
-    ssl: process.env.DATABASE_SSL === "true" ? "require" : false,
+  const restHeaders = {
+    apikey: supabaseAnonKey,
+    Authorization: `Bearer ${supabaseAnonKey}`,
+    "Content-Type": "application/json",
+    Prefer: "return=minimal",
+  };
+  const restBaseUrl = `${supabaseUrl.replace(/\/+$/, "")}/rest/v1`;
+  const pwpRecordsEndpoint = `${restBaseUrl}/real_pwp_records`;
+  const batchState = { hasWrittenBatch: false };
+  const existingKeys = new Set<string>();
+  const totalsByStatus: Record<string, number> = {};
+
+  for (let offset = 0; ; offset += 1_000) {
+    const query = new URLSearchParams({
+      select: "unit_name,state_code,fact_check_status",
+      limit: "1000",
+      offset: String(offset),
+    });
+    const response = await fetch(`${pwpRecordsEndpoint}?${query}`, {
+      headers: restHeaders,
+    });
+    if (response.status === 404) {
+      throw new Error(TABLE_NOT_FOUND_MESSAGE);
+    }
+    if (!response.ok) {
+      const details = await response.text();
+      throw new Error(
+        `Supabase REST returned HTTP ${response.status}: ${details}`,
+      );
+    }
+    const existing = z
+      .array(
+        z.object({
+          unit_name: z.string(),
+          state_code: z.string(),
+          fact_check_status: z.string(),
+        }),
+      )
+      .parse(await response.json()) satisfies ExistingPwpRecord[];
+    for (const row of existing) {
+      existingKeys.add(identityKey(row.unit_name, row.state_code));
+      totalsByStatus[row.fact_check_status] =
+        (totalsByStatus[row.fact_check_status] ?? 0) + 1;
+    }
+    if (existing.length < 1_000) break;
+  }
+
+  const newCpcbRecords = checkedRecords.filter((record) => {
+    const key = identityKey(record.unitName, record.stateCode);
+    if (existingKeys.has(key)) return false;
+    existingKeys.add(key);
+    totalsByStatus[record.factCheckStatus] =
+      (totalsByStatus[record.factCheckStatus] ?? 0) + 1;
+    return true;
   });
-  try {
-    const existing = await db<{ unit_name: string; state_code: string }[]>`
-      select unit_name, state_code from public.real_pwp_records
-    `;
-    const existingKeys = new Set(
-      existing.map((row) => identityKey(row.unit_name, row.state_code)),
-    );
-    let cpcbInserted = 0;
-    let cpcbSkipped = 0;
+  const cpcbRecordsForRest = newCpcbRecords.map((record) => ({
+    unit_name: record.unitName,
+    address: record.address,
+    state_code: record.stateCode,
+    registration_type: record.registrationType,
+    source_url: CPCB_PWP_PDF_URL,
+    source_name: "CPCB_PWP_PDF",
+    fact_check_status: record.factCheckStatus,
+    fact_check_notes: record.factCheckNotes,
+  }));
+  await insertRestBatches(
+    pwpRecordsEndpoint,
+    cpcbRecordsForRest,
+    restHeaders,
+    batchState,
+  );
 
-    for (const record of checkedRecords) {
-      const key = identityKey(record.unitName, record.stateCode);
-      if (existingKeys.has(key)) {
-        cpcbSkipped += 1;
-        continue;
-      }
-      await db`
-        insert into public.real_pwp_records (
-          unit_name, address, state_code, registration_type, source_url,
-          source_name, fact_check_status, fact_check_notes
-        ) values (
-          ${record.unitName}, ${record.address}, ${record.stateCode},
-          ${record.registrationType}, ${CPCB_PWP_PDF_URL}, 'CPCB_PWP_PDF',
-          ${record.factCheckStatus}, ${record.factCheckNotes}
-        )
-      `;
-      cpcbInserted += 1;
-    }
+  const summaryRecordsForRest = mpcbSummaries.map((summary) => ({
+    category: summary.category,
+    total_received: summary.totalReceived,
+    total_disposed: summary.totalDisposed,
+    compliance_pct: summary.compliancePct,
+    source_url: MPCB_DASHBOARD_URL,
+    source_name: "MPCB_DASHBOARD",
+  }));
+  await insertRestBatches(
+    `${restBaseUrl}/real_source_summaries`,
+    summaryRecordsForRest,
+    restHeaders,
+    batchState,
+  );
 
-    for (const summary of mpcbSummaries) {
-      await db`
-        insert into public.real_source_summaries (
-          category, total_received, total_disposed, compliance_pct,
-          source_url, source_name
-        ) values (
-          ${summary.category}, ${summary.totalReceived}, ${summary.totalDisposed},
-          ${summary.compliancePct}, ${MPCB_DASHBOARD_URL}, 'MPCB_DASHBOARD'
-        )
-      `;
-    }
-
-    const totals = await db<{ fact_check_status: string; count: string }[]>`
-      select fact_check_status, count(*)::text as count
-      from public.real_pwp_records
-      group by fact_check_status
-    `;
-    const totalsByStatus = Object.fromEntries(
-      totals.map((row) => [row.fact_check_status, Number(row.count)]),
-    );
-    console.log(
-      `Inserted ${cpcbInserted} records from CPCB_PWP_PDF. ` +
-        `Skipped ${cpcbSkipped} duplicates.`,
-    );
-    console.log(
-      `Inserted ${mpcbSummaries.length} records from MPCB_DASHBOARD. ` +
-        "Skipped 0 duplicates.",
-    );
-    console.log(
-      `Fact-check complete: ${totalsByStatus.verified ?? 0} verified, ` +
-        `${totalsByStatus.discrepancy ?? 0} discrepancy, ` +
-        `${totalsByStatus.unverifiable ?? 0} unverifiable`,
-    );
-  } finally {
-    await db.end();
-  }
+  console.log(
+    `Inserted ${cpcbRecordsForRest.length} records via REST. ` +
+      `Skipped ${checkedRecords.length - cpcbRecordsForRest.length} duplicates.`,
+  );
+  console.log(
+    `Inserted ${mpcbSummaries.length} records from MPCB_DASHBOARD. ` +
+      "Skipped 0 duplicates.",
+  );
+  console.log(
+    `Fact-check complete: ${totalsByStatus.verified ?? 0} verified, ` +
+      `${totalsByStatus.discrepancy ?? 0} discrepancy, ` +
+      `${totalsByStatus.unverifiable ?? 0} unverifiable`,
+  );
 }
 
 main().catch((error: unknown) => {
-  console.error(
-    `Real data scrape failed: ${error instanceof Error ? error.message : String(error)}`,
-  );
+  if (error instanceof Error && error.message === TABLE_NOT_FOUND_MESSAGE) {
+    console.error(TABLE_NOT_FOUND_MESSAGE);
+  } else {
+    console.error(
+      `Real data scrape failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
   process.exitCode = 1;
 });
