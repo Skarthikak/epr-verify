@@ -212,6 +212,53 @@ describe("verifyCertificate flagged paths", () => {
     });
   });
 
+  it("partially verifies source-backed PWP records from public data", async () => {
+    const recordId = "550e8400-e29b-41d4-a716-446655440000";
+    mockDatabase([
+      [
+        {
+          id: recordId,
+          unitName: "Example PWP",
+          address: null,
+          stateCode: "MH",
+          sourceUrl: "https://example.test/pwp.pdf",
+          sourceName: "CPCB_PWP_PDF",
+          fetchedAt: new Date("2026-12-01T00:00:00.000Z"),
+          factCheckStatus: "unverifiable",
+          factCheckNotes: null,
+        },
+      ],
+    ]);
+
+    const result = await verifyCertificate(recordId);
+
+    expect(result).toMatchObject({
+      status: "VERIFIED",
+      reason: "VERIFIED (partial — 3/13 checks from public data)",
+    });
+    const checks = result.checks ?? [];
+    expect(checks).toHaveLength(13);
+    expect(
+      Object.fromEntries(
+        checks.map(({ check, status }) => [check, status]),
+      ),
+    ).toEqual({
+      certificate_registry: "pass",
+      pwp_registration: "pass",
+      spcb_consent: "unavailable",
+      gstin_status: "unavailable",
+      annual_capacity: "unavailable",
+      duplicate_certificate: "pass",
+      capacity_plausibility: "unavailable",
+      behavioral_anomaly: "unavailable",
+      network_anomaly: "unavailable",
+      gst_irn: "unavailable",
+      cross_source_consistency: "unavailable",
+      transfer_anomaly: "unavailable",
+      cto_chain: "unavailable",
+    });
+  });
+
   it("flags a certificate whose PWP is inactive", async () => {
     mockDatabase([[{ ...activeCertificate, pwpStatus: "INACTIVE" }]]);
 

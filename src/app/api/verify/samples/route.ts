@@ -1,4 +1,4 @@
-import { asc, desc, eq, or } from "drizzle-orm";
+import { asc, count, desc, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { realPwpRecords } from "@/lib/schema";
 import { logServerError } from "@/lib/security/request";
@@ -7,38 +7,33 @@ export const runtime = "nodejs";
 
 export async function GET() {
   try {
-    const records = await getDb()
-      .select({
-        id: realPwpRecords.id,
-        unitName: realPwpRecords.unitName,
-        stateCode: realPwpRecords.stateCode,
-        sourceName: realPwpRecords.sourceName,
-        fetchedAt: realPwpRecords.fetchedAt,
-        factCheckStatus: realPwpRecords.factCheckStatus,
-        factCheckNotes: realPwpRecords.factCheckNotes,
-      })
-      .from(realPwpRecords)
-      .where(
-        or(
-          eq(realPwpRecords.factCheckStatus, "verified"),
-          eq(realPwpRecords.factCheckStatus, "unverifiable"),
-        ),
-      )
-      .orderBy(
-        asc(realPwpRecords.stateCode),
-        desc(realPwpRecords.fetchedAt),
-      );
+    const db = getDb();
+    const [samples, [totalRecords]] = await Promise.all([
+      db
+        .selectDistinctOn([realPwpRecords.stateCode], {
+          id: realPwpRecords.id,
+          unitName: realPwpRecords.unitName,
+          stateCode: realPwpRecords.stateCode,
+          sourceName: realPwpRecords.sourceName,
+          fetchedAt: realPwpRecords.fetchedAt,
+          factCheckStatus: realPwpRecords.factCheckStatus,
+        })
+        .from(realPwpRecords)
+        .where(eq(realPwpRecords.factCheckStatus, "unverifiable"))
+        .orderBy(
+          asc(realPwpRecords.stateCode),
+          desc(realPwpRecords.fetchedAt),
+        )
+        .limit(5),
+      db.select({ total: count() }).from(realPwpRecords),
+    ]);
 
-    const seenStates = new Set<string>();
-    const samples = records.filter((record) => {
-      if (seenStates.has(record.stateCode)) return false;
-      seenStates.add(record.stateCode);
-      return true;
-    }).slice(0, 5);
-
-    return Response.json(samples, {
-      headers: { "Cache-Control": "no-store" },
-    });
+    return Response.json(
+      { samples, totalRecords: totalRecords.total },
+      {
+        headers: { "Cache-Control": "no-store" },
+      },
+    );
   } catch (error) {
     logServerError("Real PWP sample records unavailable", error);
     return Response.json(

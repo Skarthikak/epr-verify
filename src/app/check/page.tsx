@@ -25,20 +25,23 @@ const verificationResultSchema = z.object({
     .optional(),
 });
 
-const sampleRecordsSchema = z.array(
-  z.object({
-    id: z.string().uuid(),
-    unitName: z.string(),
-    stateCode: z.string(),
-    sourceName: z.string(),
-    fetchedAt: z.string(),
-    factCheckStatus: z.enum(["verified", "unverifiable"]),
-    factCheckNotes: z.string().nullable(),
-  }),
-);
+const sampleRecordsResponseSchema = z.object({
+  samples: z.array(
+    z.object({
+      id: z.string().uuid(),
+      unitName: z.string(),
+      stateCode: z.string(),
+      sourceName: z.string(),
+      fetchedAt: z.string(),
+      factCheckStatus: z.literal("unverifiable"),
+    }),
+  ),
+  totalRecords: z.number().int().nonnegative(),
+});
 
 type VerificationResult = z.infer<typeof verificationResultSchema>;
-type SampleRecord = z.infer<typeof sampleRecordsSchema>[number];
+type SampleRecordsResponse = z.infer<typeof sampleRecordsResponseSchema>;
+type SampleRecord = SampleRecordsResponse["samples"][number];
 
 type BatchRow = {
   certId: string;
@@ -75,6 +78,9 @@ export default function CheckPage() {
   const [isBatchSubmitting, setIsBatchSubmitting] = useState(false);
   const [batchTimestamp, setBatchTimestamp] = useState<string | null>(null);
   const [sampleCertificates, setSampleCertificates] = useState<SampleRecord[]>([]);
+  const [sampleRecordCount, setSampleRecordCount] = useState<number | null>(
+    null,
+  );
   const [samplesUnavailable, setSamplesUnavailable] = useState(false);
 
   useEffect(() => {
@@ -82,11 +88,16 @@ export default function CheckPage() {
     void fetch("/api/verify/samples", { cache: "no-store" })
       .then(async (response) => {
         if (!response.ok) throw new Error("Sample records are unavailable.");
-        const parsed = sampleRecordsSchema.safeParse(await response.json());
+        const parsed = sampleRecordsResponseSchema.safeParse(
+          await response.json(),
+        );
         if (!parsed.success) {
           throw new Error("Sample record response was invalid.");
         }
-        if (!cancelled) setSampleCertificates(parsed.data);
+        if (!cancelled) {
+          setSampleCertificates(parsed.data.samples);
+          setSampleRecordCount(parsed.data.totalRecords);
+        }
       })
       .catch(() => {
         if (!cancelled) setSamplesUnavailable(true);
@@ -399,7 +410,7 @@ export default function CheckPage() {
                 {!isSubmitting ? (
                   <>
                     <p className="mt-4 text-center text-xs text-muted">
-                      Or choose a sample certificate ID
+                      Or choose a real PWP record
                     </p>
                     {sampleCertificates.length ? (
                       <div className="sample-list mt-3">
@@ -412,13 +423,14 @@ export default function CheckPage() {
                             >
                               {sample.unitName} — {sample.stateCode}
                             </button>
-                            <p className="mt-1 text-center text-xs text-muted">
-                              Source: {sample.sourceName}, fetched{" "}
-                              {formatFetchedDate(sample.fetchedAt)}.
-                              Fact-check: {sample.factCheckStatus}.
-                            </p>
                           </div>
                         ))}
+                        <p className="mt-1 text-center text-xs text-muted">
+                          Source: CPCB PWP Registration List · Fetched:{" "}
+                          {formatFetchedDate(sampleCertificates[0].fetchedAt)} ·{" "}
+                          {sampleRecordCount?.toLocaleString("en-IN") ?? "—"}{" "}
+                          records total
+                        </p>
                       </div>
                     ) : (
                       <p className="mt-3 text-center text-xs text-muted">
