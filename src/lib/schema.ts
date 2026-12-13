@@ -118,6 +118,62 @@ export const pwpRecords = pgTable(
   (table) => [uniqueIndex("pwp_records_pwp_id_idx").on(table.pwpId)],
 );
 
+export const realPwpRecords = pgTable(
+  "real_pwp_records",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    unitName: text("unit_name").notNull(),
+    address: text("address"),
+    stateCode: text("state_code").notNull(),
+    registrationType: text("registration_type"),
+    sourceUrl: text("source_url").notNull(),
+    sourceName: text("source_name").notNull(),
+    fetchedAt: timestamp("fetched_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    factCheckStatus: text("fact_check_status").notNull().default("pending"),
+    factCheckNotes: text("fact_check_notes"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("real_pwp_records_sample_idx").on(
+      table.factCheckStatus,
+      table.stateCode,
+      table.fetchedAt,
+    ),
+  ],
+);
+
+export const realSourceSummaries = pgTable(
+  "real_source_summaries",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    category: text("category").notNull(),
+    totalReceived: integer("total_received").notNull(),
+    totalDisposed: integer("total_disposed").notNull(),
+    compliancePct: numeric("compliance_pct", {
+      precision: 6,
+      scale: 2,
+    }).notNull(),
+    sourceUrl: text("source_url").notNull(),
+    sourceName: text("source_name").notNull(),
+    fetchedAt: timestamp("fetched_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("real_source_summaries_fetched_idx").on(
+      table.sourceName,
+      table.fetchedAt,
+    ),
+  ],
+);
+
 export const certificates = pgTable(
   "certificates",
   {

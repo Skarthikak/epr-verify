@@ -13,6 +13,7 @@ import {
   ctos,
   pibos,
   pwpRecords,
+  realPwpRecords,
   pwps,
   transferRecords,
   verificationRuns,
@@ -27,6 +28,7 @@ import type {
 } from "@/lib/verify/advanced-checks/types";
 import type { BehavioralSample } from "@/lib/verify/advanced-checks/behavioral-anomaly";
 import { ZodError } from "zod";
+import { isIndianStateCode } from "@/lib/data/real-pwp-fact-check";
 
 export type VerifyResult = {
   status: "VERIFIED" | "FLAGGED" | "UNAVAILABLE" | "not_found";
@@ -132,6 +134,108 @@ async function evaluateCertificate(
   certId: string,
 ): Promise<Evaluation> {
   const db = getDb();
+  if (
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      certId,
+    )
+  ) {
+    const [sourceRecord] = await db
+      .select({
+        id: realPwpRecords.id,
+        createdAt: realPwpRecords.createdAt,
+        unitName: realPwpRecords.unitName,
+        address: realPwpRecords.address,
+        stateCode: realPwpRecords.stateCode,
+        sourceUrl: realPwpRecords.sourceUrl,
+        sourceName: realPwpRecords.sourceName,
+        fetchedAt: realPwpRecords.fetchedAt,
+        factCheckStatus: realPwpRecords.factCheckStatus,
+        factCheckNotes: realPwpRecords.factCheckNotes,
+      })
+      .from(realPwpRecords)
+      .where(eq(realPwpRecords.id, certId))
+      .limit(1);
+    if (sourceRecord) {
+      const [priorDuplicate] = await db
+        .select({ id: realPwpRecords.id })
+        .from(realPwpRecords)
+        .where(
+          and(
+            eq(realPwpRecords.stateCode, sourceRecord.stateCode),
+            sql`lower(trim(${realPwpRecords.unitName})) = ${sourceRecord.unitName.trim().toLocaleLowerCase("en-IN")}`,
+            sql`(${realPwpRecords.createdAt}, ${realPwpRecords.id}) < (${sourceRecord.createdAt}, ${sourceRecord.id})`,
+          ),
+        )
+        .limit(1);
+      const stateValid = isIndianStateCode(sourceRecord.stateCode);
+      const unique = priorDuplicate === undefined;
+      const checks: AdvancedCheckResult[] = [
+        {
+          check: "certificate_registry",
+          status: "pass",
+          reason: "PWP record exists in the source-backed registry.",
+        },
+        {
+          check: "pwp_registration",
+          status: stateValid ? "pass" : "fail",
+          reason: stateValid
+            ? `State/UT code ${sourceRecord.stateCode} is recognized.`
+            : `State/UT code ${sourceRecord.stateCode} is not recognized.`,
+        },
+        {
+          check: "spcb_consent",
+          status: "unavailable",
+          reason: "This CPCB directory record does not provide linked CTO evidence.",
+        },
+        {
+          check: "gstin_status",
+          status: "unavailable",
+          reason: "No GSTIN is published in this source record.",
+        },
+        {
+          check: "annual_capacity",
+          status: "unavailable",
+          reason: "Annual processing capacity is not listed in this source record.",
+        },
+        {
+          check: "duplicate_certificate",
+          status: unique ? "pass" : "fail",
+          reason: unique
+            ? "No earlier record with the same unit name and state was found."
+            : "An earlier record with the same unit name and state exists.",
+        },
+        ...unavailableAdvancedChecks(
+          "Advanced certificate-level evidence is not present in the PWP directory.",
+        ),
+      ];
+      const flagged =
+        !stateValid ||
+        !unique ||
+        sourceRecord.factCheckStatus === "discrepancy";
+      return {
+        entityId: sourceRecord.id,
+        advancedChecks: checks,
+        result: {
+          status: flagged ? "FLAGGED" : "UNAVAILABLE",
+          reason: flagged
+            ? sourceRecord.factCheckNotes ??
+              "The imported public record has a fact-check discrepancy."
+            : "PWP source record is present; certificate-specific evidence is unavailable.",
+          checks,
+          data: {
+            unitName: sourceRecord.unitName,
+            address: sourceRecord.address,
+            stateCode: sourceRecord.stateCode,
+            sourceUrl: sourceRecord.sourceUrl,
+            sourceName: sourceRecord.sourceName,
+            fetchedAt: sourceRecord.fetchedAt.toISOString(),
+            factCheckStatus: sourceRecord.factCheckStatus,
+            factCheckNotes: sourceRecord.factCheckNotes,
+          },
+        },
+      };
+    }
+  }
   const [certificate] = await db
     .select({
       id: certificates.id,

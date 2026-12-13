@@ -1,15 +1,9 @@
 # EPR Verify
 
-**India's first automated EPR certificate verification engine.**
-Scan a QR code on any plastic package. Know in seconds if the recycling
-behind it actually happened.
+**India's first automated EPR certificate verification engine.** Scan a QR
+code on a plastic package and check whether its claimed recycling happened.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Next.js 16](https://img.shields.io/badge/Next.js-16-black?logo=next.js&logoColor=white)](https://nextjs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)](https://typescriptlang.org/)
-[![Tests: 30 passing](https://img.shields.io/badge/Tests-30_passing-brightgreen)](#)
-[![Vulnerabilities: 0](https://img.shields.io/badge/Vulnerabilities-0-brightgreen)](#)
-[![Live Demo](https://img.shields.io/badge/●_Live-Demo-22c55e?style=flat-square)](https://epr-verify.vercel.app)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Next.js 16](https://img.shields.io/badge/Next.js-16-black?logo=next.js&logoColor=white)](https://nextjs.org/) [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)](https://typescriptlang.org/) [![Tests: 35 passing](https://img.shields.io/badge/Tests-35_passing-brightgreen)](#) [![Vulnerabilities: 0](https://img.shields.io/badge/Vulnerabilities-0-brightgreen)](#) [![Live Demo](https://img.shields.io/badge/●_Live-Demo-22c55e?style=flat-square)](https://epr-verify.vercel.app)
 
 > **👉 [Verify a certificate now →](https://epr-verify.vercel.app/check)**
 
@@ -17,12 +11,9 @@ behind it actually happened.
 
 ## The Problem in One Sentence
 
-India's plastic rules require companies to prove they arranged recycling —
-but **nobody can verify that proof is real.**
+India's plastic rules require companies to prove they arranged recycling — but **nobody can verify that proof is real.**
 
-Regulators do manual spot-checks. Consumers have no way to check.
-Courts have no digital evidence trail. A company can print a QR code
-on a bottle and claim compliance with zero accountability.
+Regulators do manual spot-checks; consumers have no way to check, and courts have no digital evidence trail. A company can print a QR code on a bottle and claim compliance with zero accountability.
 
 ---
 
@@ -47,13 +38,11 @@ graph LR
 ---
 
 ## Verification Gates
-
 | Basic Gate (1-6) | Advanced Gate (7-13) |
 |---|---|
 | Certificate, PWP, CTO, GST, capacity, and duplicate checks. | Capacity, behavior, network, IRN, cross-source, transfer, and CTO-chain checks. |
 
 ## The EPR Verify Seal
-
 ```text
 +-------------------------+
 | EPR VERIFY - DEMO ONLY  |
@@ -79,7 +68,6 @@ graph LR
 ---
 
 ## Quick Start
-
 ```bash
 git clone https://github.com/Skarthikak/epr-verify.git
 cd epr-verify
@@ -96,10 +84,12 @@ npm run dev
 |---|---|
 | Supabase certificate records | 🟢 Integrated |
 | GSTIN live adapter | 🟢 Integrated |
-| CPCB PWP PDF adapter | 🟡 Public-source coverage |
-| MPCB compliance dashboard | 🟡 Public-source coverage |
+| CPCB PWP PDF adapter | 🟡 Parser ready; requires database import |
+| MPCB compliance dashboard | 🟡 Snapshot importer available |
 | GST IRN adapter | 🟡 Provider configuration required |
 | Live CPCB certificate registry | 🔴 Not connected |
+
+Validate public feeds with `npx tsx scripts/scrape-real-data.ts --dry-run`. Apply `supabase/migrations/008_real_pwp_data.sql` before importing records.
 
 ---
 

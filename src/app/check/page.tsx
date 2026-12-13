@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { z } from "zod";
 import CheckResultCard from "@/components/CheckResultCard";
@@ -25,7 +25,20 @@ const verificationResultSchema = z.object({
     .optional(),
 });
 
+const sampleRecordsSchema = z.array(
+  z.object({
+    id: z.string().uuid(),
+    unitName: z.string(),
+    stateCode: z.string(),
+    sourceName: z.string(),
+    fetchedAt: z.string(),
+    factCheckStatus: z.enum(["verified", "unverifiable"]),
+    factCheckNotes: z.string().nullable(),
+  }),
+);
+
 type VerificationResult = z.infer<typeof verificationResultSchema>;
+type SampleRecord = z.infer<typeof sampleRecordsSchema>[number];
 
 type BatchRow = {
   certId: string;
@@ -33,13 +46,22 @@ type BatchRow = {
   hash: string;
 };
 
-const sampleCertificates = [
-  ["Seed fixture — verified", "TEST-001"],
-  ["Seed fixture — verified", "TEST-002"],
-  ["Seed fixture — unavailable", "TEST-003"],
-  ["Seed fixture — flagged", "TEST-004"],
-  ["Unknown Certificate (demo)", "CPCB-PUB-MH-665"],
-] as const;
+function formatSourceName(sourceName: string) {
+  return sourceName === "CPCB_PWP_PDF"
+    ? "CPCB PWP PDF"
+    : sourceName.replaceAll("_", " ");
+}
+
+function formatFetchedDate(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(date);
+}
 
 export default function CheckPage() {
   const [activeTab, setActiveTab] = useState<"single" | "batch">("single");
@@ -52,6 +74,28 @@ export default function CheckPage() {
   const [batchError, setBatchError] = useState<string | null>(null);
   const [isBatchSubmitting, setIsBatchSubmitting] = useState(false);
   const [batchTimestamp, setBatchTimestamp] = useState<string | null>(null);
+  const [sampleCertificates, setSampleCertificates] = useState<SampleRecord[]>([]);
+  const [samplesUnavailable, setSamplesUnavailable] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/verify/samples", { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Sample records are unavailable.");
+        const parsed = sampleRecordsSchema.safeParse(await response.json());
+        if (!parsed.success) {
+          throw new Error("Sample record response was invalid.");
+        }
+        if (!cancelled) setSampleCertificates(parsed.data);
+      })
+      .catch(() => {
+        if (!cancelled) setSamplesUnavailable(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   function fillSampleCertificate(sampleId: string) {
     setCertId(sampleId);
@@ -357,21 +401,32 @@ export default function CheckPage() {
                     <p className="mt-4 text-center text-xs text-muted">
                       Or choose a sample certificate ID
                     </p>
-                    <div className="sample-list mt-3">
-                      {sampleCertificates.map(([label, sampleId]) => (
-                        <button
-                          key={sampleId}
-                          type="button"
-                          className="sample-chip"
-                          onClick={() => fillSampleCertificate(sampleId)}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                    <p className="mt-3 text-center text-xs text-muted">
-                      Sample data sourced from Supabase local seed fixture — 2026-12-13
-                    </p>
+                    {sampleCertificates.length ? (
+                      <div className="sample-list mt-3">
+                        {sampleCertificates.map((sample) => (
+                          <div key={sample.id}>
+                            <button
+                              type="button"
+                              className="sample-chip"
+                              onClick={() => fillSampleCertificate(sample.id)}
+                            >
+                              {sample.unitName} — {sample.stateCode}
+                            </button>
+                            <p className="mt-1 text-center text-xs text-muted">
+                              Source: {sample.sourceName}, fetched{" "}
+                              {formatFetchedDate(sample.fetchedAt)}.
+                              Fact-check: {sample.factCheckStatus}.
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="mt-3 text-center text-xs text-muted">
+                        {samplesUnavailable
+                          ? "Source-backed samples are temporarily unavailable."
+                          : "No real PWP records have been indexed yet."}
+                      </p>
+                    )}
                   </>
                 ) : null}
               </>
@@ -441,6 +496,18 @@ export default function CheckPage() {
                         {typeof result.data.lastVerified === "string"
                           ? ` — ${result.data.lastVerified}`
                           : ""}
+                      </dd>
+                    </div>
+                  ) : null}
+                  {typeof result.data?.sourceName === "string" &&
+                  typeof result.data?.factCheckStatus === "string" &&
+                  typeof result.data?.fetchedAt === "string" ? (
+                    <div>
+                      <dt>Source record</dt>
+                      <dd>
+                        📋 Source: {formatSourceName(result.data.sourceName)} ·
+                        Fact-check: {result.data.factCheckStatus} · Fetched:{" "}
+                        {formatFetchedDate(result.data.fetchedAt)}
                       </dd>
                     </div>
                   ) : null}

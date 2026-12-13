@@ -6,7 +6,7 @@ import {
   verifyCertificate,
 } from "@/lib/verify/engine";
 import { getDb } from "@/lib/db";
-import { certificates } from "@/lib/schema";
+import { certificates, realPwpRecords } from "@/lib/schema";
 import { eq } from "drizzle-orm";
 
 export const runtime = "nodejs";
@@ -51,11 +51,25 @@ export async function POST(request: Request) {
       });
     } else if (process.env.DATABASE_URL) {
       try {
-        const [record] = await getDb()
-          .select({ certId: certificates.certId })
-          .from(certificates)
-          .where(eq(certificates.certId, certId))
-          .limit(1);
+        const db = getDb();
+        const isUuid =
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+            certId,
+          );
+        const [pwpRecord] = isUuid
+          ? await db
+              .select({ id: realPwpRecords.id })
+              .from(realPwpRecords)
+              .where(eq(realPwpRecords.id, certId))
+              .limit(1)
+          : [];
+        const [record] = pwpRecord
+          ? [pwpRecord]
+          : await db
+              .select({ certId: certificates.certId })
+              .from(certificates)
+              .where(eq(certificates.certId, certId))
+              .limit(1);
         if (!record) {
           return Response.json(
             {
