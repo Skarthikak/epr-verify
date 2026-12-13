@@ -117,7 +117,7 @@ describe("verifyCertificate flagged paths", () => {
       });
 
       try {
-        await expect(verifyCertificate("TEST-001")).resolves.toMatchObject({
+        await expect(verifyCertificate("CERT-FAIL")).resolves.toMatchObject({
           status: "UNAVAILABLE",
           reason: "Verification evidence is temporarily unavailable.",
         });

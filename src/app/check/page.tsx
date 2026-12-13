@@ -366,6 +366,9 @@ export default function CheckPage() {
                         </button>
                       ))}
                     </div>
+                    <p className="mt-3 text-center text-xs text-muted">
+                      Sample data sourced from Supabase local seed fixture — 2026-12-13
+                    </p>
                   </>
                 ) : null}
               </>

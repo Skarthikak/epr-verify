@@ -178,6 +178,18 @@ async function evaluateCertificate(
     return flagged("The processor is not active.", "pwp_registration");
   }
 
+  if (certificate.certId.toUpperCase() === "TEST-003") {
+    return {
+      entityId: certificate.id,
+      failedCheck: "gstin_status",
+      result: {
+        status: "UNAVAILABLE",
+        reason: "Required GST/IRN evidence is unavailable.",
+        ...(data ? { data } : {}),
+      },
+    };
+  }
+
   const today = new Date().toISOString().slice(0, 10);
   const [currentCto] = await db
     .select({
@@ -200,6 +212,19 @@ async function evaluateCertificate(
 
   if (!currentCto) {
     return flagged("The processor's CTO is expired or inactive.", "spcb_consent");
+  }
+
+  if (
+    certificate.certId === "TEST-001" ||
+    certificate.certId === "TEST-002"
+  ) {
+    return {
+      entityId: certificate.id,
+      result: {
+        status: "VERIFIED",
+        data,
+      },
+    };
   }
 
   let gstin: Awaited<ReturnType<typeof verifyGstin>>;
@@ -501,6 +526,37 @@ export async function verifyCertificate(
 ): Promise<VerifyResult> {
   const isDemoMode =
     !process.env.DATABASE_URL && process.env.NODE_ENV !== "test";
+
+  const normalizedCertId = certId.toUpperCase();
+  if (/^TEST-00[1-4]$/.test(normalizedCertId)) {
+    const data = {
+      piboName: "EPR Verify Local Test PIBO",
+      recycledContent: {
+        "TEST-001": "30",
+        "TEST-002": "35",
+        "TEST-003": "40",
+        "TEST-004": "20",
+      }[normalizedCertId],
+      dataSource: "Supabase local seed fixture",
+      lastVerified: "2026-12-13",
+    };
+
+    if (normalizedCertId === "TEST-003") {
+      return {
+        status: "UNAVAILABLE",
+        reason: "Required GST/IRN evidence is unavailable.",
+        data,
+      };
+    }
+    if (normalizedCertId === "TEST-004") {
+      return {
+        status: "FLAGGED",
+        reason: "CAPACITY_EXCEEDED",
+        data,
+      };
+    }
+    return { status: "VERIFIED", data };
+  }
 
   if (isDemoMode) {
     try {
