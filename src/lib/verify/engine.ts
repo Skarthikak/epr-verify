@@ -29,8 +29,10 @@ import type { BehavioralSample } from "@/lib/verify/advanced-checks/behavioral-a
 import { ZodError } from "zod";
 
 export type VerifyResult = {
-  status: "VERIFIED" | "FLAGGED" | "UNAVAILABLE";
+  status: "VERIFIED" | "FLAGGED" | "UNAVAILABLE" | "not_found";
   reason?: string;
+  message?: string;
+  hint?: string;
   data?: object;
   checks?: AdvancedCheckResult[];
 };
@@ -50,7 +52,13 @@ async function evaluateDemoCertificate(certId: string): Promise<Evaluation> {
   if (!certificate) {
     return {
       entityId: null,
-      result: { status: "FLAGGED", reason: "CERT_NOT_FOUND" },
+      result: {
+        status: "not_found",
+        message: `Certificate '${certId}' was not found in our records.`,
+        hint:
+          "Verify the ID is correct. If it's a real certificate, it may not be in our database yet.",
+        checks: [],
+      },
     };
   }
 
@@ -131,8 +139,13 @@ async function evaluateCertificate(
   if (!certificate) {
     return {
       entityId: null,
-      result: { status: "FLAGGED", reason: "Certificate not found." },
-      failedCheck: "certificate_registry",
+      result: {
+        status: "not_found",
+        message: `Certificate '${certId}' was not found in our records.`,
+        hint:
+          "Verify the ID is correct. If it's a real certificate, it may not be in our database yet.",
+        checks: [],
+      },
     };
   }
 
@@ -600,6 +613,10 @@ export async function verifyCertificate(
       status: "UNAVAILABLE",
       reason: "Verification evidence is temporarily unavailable.",
     };
+  }
+
+  if (evaluation.result.status === "not_found") {
+    return evaluation.result;
   }
 
   const { result } = evaluation;

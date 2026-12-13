@@ -9,8 +9,10 @@ import StatusDot from "@/components/StatusDot";
 import VerdictBadge from "@/components/VerdictBadge";
 
 const verificationResultSchema = z.object({
-  status: z.enum(["VERIFIED", "FLAGGED", "UNAVAILABLE"]),
+  status: z.enum(["VERIFIED", "FLAGGED", "UNAVAILABLE", "not_found"]),
   reason: z.string().optional(),
+  message: z.string().optional(),
+  hint: z.string().optional(),
   data: z.record(z.string(), z.unknown()).optional(),
   checks: z
     .array(
@@ -36,6 +38,7 @@ const sampleCertificates = [
   ["Seed fixture — verified", "TEST-002"],
   ["Seed fixture — unavailable", "TEST-003"],
   ["Seed fixture — flagged", "TEST-004"],
+  ["Unknown Certificate (demo)", "CPCB-PUB-MH-665"],
 ] as const;
 
 export default function CheckPage() {
@@ -374,6 +377,21 @@ export default function CheckPage() {
               </>
             ) : (
               <div aria-live="polite">
+                {result.status === "not_found" ? (
+                  <div className="result-heading">
+                    <span className="verdict-badge verdict-badge--unavailable verdict-badge--large">
+                      <StatusDot tone="amber" />
+                      🔍 Not Found
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn--ghost"
+                      onClick={verifyAnother}
+                    >
+                      Try another ID
+                    </button>
+                  </div>
+                ) : (
                 <div className="result-heading">
                   <VerdictBadge verdict={result.status} size="large" />
                   <button
@@ -384,7 +402,19 @@ export default function CheckPage() {
                     Verify another
                   </button>
                 </div>
+                )}
 
+                {result.status === "not_found" ? (
+                  <>
+                    <p className="result-reason mt-4">
+                      This certificate ID isn't in our records yet.
+                    </p>
+                    <p className="mt-3 text-sm text-secondary">
+                      It may be a valid certificate that hasn't been indexed,
+                      or the ID may have a typo. Double-check and try again.
+                    </p>
+                  </>
+                ) : (
                 <dl className="result-details mt-5">
                   <div>
                     <dt>Certificate ID</dt>
@@ -415,6 +445,7 @@ export default function CheckPage() {
                     </div>
                   ) : null}
                 </dl>
+                )}
 
                 {result.reason ? (
                   <p className="result-reason mt-4">{result.reason}</p>

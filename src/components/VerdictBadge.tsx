@@ -1,11 +1,16 @@
 import StatusDot from "@/components/StatusDot";
 
-export type Verdict = "VERIFIED" | "FLAGGED" | "UNAVAILABLE";
+export type Verdict =
+  | "VERIFIED"
+  | "FLAGGED"
+  | "UNAVAILABLE"
+  | "not_found";
 
 const verdictTone: Record<Verdict, "green" | "red" | "amber"> = {
   VERIFIED: "green",
   FLAGGED: "red",
   UNAVAILABLE: "amber",
+  not_found: "amber",
 };
 
 type VerdictBadgeProps = {
@@ -17,7 +22,10 @@ export default function VerdictBadge({
   verdict,
   size = "default",
 }: VerdictBadgeProps) {
-  const label = verdict.charAt(0) + verdict.slice(1).toLowerCase();
+  const label =
+    verdict === "not_found"
+      ? "🔍 Not Found"
+      : verdict.charAt(0) + verdict.slice(1).toLowerCase();
 
   return (
     <span

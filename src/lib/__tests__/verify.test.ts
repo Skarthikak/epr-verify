@@ -74,12 +74,12 @@ describe("verifyCertificate flagged paths", () => {
     vi.clearAllMocks();
   });
 
-  it("flags a certificate that does not exist", async () => {
+  it("returns not_found for a certificate that does not exist", async () => {
     mockDatabase([[]]);
 
     await expect(verifyCertificate("MISSING")).resolves.toMatchObject({
-      status: "FLAGGED",
-      reason: "Certificate not found.",
+      status: "not_found",
+      checks: [],
     });
   });
 
@@ -102,10 +102,10 @@ describe("verifyCertificate flagged paths", () => {
       });
     });
 
-    it("flags unknown certificate IDs", async () => {
+    it("returns not_found for unknown certificate IDs", async () => {
       await expect(verifyCertificate("UNKNOWN-CERT")).resolves.toMatchObject({
-        status: "FLAGGED",
-        reason: "CERT_NOT_FOUND",
+        status: "not_found",
+        checks: [],
       });
     });
 
