@@ -60,7 +60,8 @@ export async function checkGstIrnWithCache(input: {
   });
   const evidence = result.evidence;
   if (
-    evidence &&
+    typeof evidence === "object" &&
+    evidence !== null &&
     typeof evidence.sellerGstin === "string" &&
     typeof evidence.buyerGstin === "string" &&
     typeof evidence.signatureValid === "boolean"

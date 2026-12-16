@@ -214,31 +214,28 @@ describe("verifyCertificate flagged paths", () => {
 
   it("partially verifies source-backed PWP records from public data", async () => {
     const recordId = "550e8400-e29b-41d4-a716-446655440000";
-    mockDatabase([
-      [
-        {
-          id: recordId,
-          unitName: "Example PWP",
-          address: null,
-          stateCode: "MH",
-          registrationType: "Recycler",
-          ctoName: null,
-          ctoExpiry: null,
-          gstin: null,
-          registeredCapacityMt: null,
-          issuedLast12MonthsMt: null,
-          validFrom: null,
-          validUntil: null,
-          eprCategory: null,
-          lastEnrichedAt: null,
-          sourceUrl: "https://example.test/pwp.pdf",
-          sourceName: "CPCB_PWP_PDF",
-          fetchedAt: new Date("2026-12-01T00:00:00.000Z"),
-          factCheckStatus: "unverifiable",
-          factCheckNotes: null,
-        },
-      ],
-    ]);
+    const sourceRecord = {
+      id: recordId,
+      unitName: "Example PWP",
+      address: null,
+      stateCode: "MH",
+      registrationType: "Recycler",
+      ctoName: null,
+      ctoExpiry: null,
+      gstin: null,
+      registeredCapacityMt: null,
+      issuedLast12MonthsMt: null,
+      validFrom: null,
+      validUntil: null,
+      eprCategory: null,
+      lastEnrichedAt: null,
+      sourceUrl: "https://example.test/pwp.pdf",
+      sourceName: "CPCB_PWP_PDF",
+      fetchedAt: new Date("2026-12-01T00:00:00.000Z"),
+      factCheckStatus: "unverifiable",
+      factCheckNotes: null,
+    };
+    mockDatabase([[sourceRecord]]);
 
     const result = await verifyCertificate(recordId);
 
@@ -278,10 +275,35 @@ describe("verifyCertificate flagged paths", () => {
       },
     });
     const checks = result.checks ?? [];
-    expect(checks).toHaveLength(13);
+    expect(checks).toHaveLength(19);
+    expect(checks.slice(0, 6)).toMatchObject([
+      {
+        name: "Source Record",
+        status: "pass",
+        detail: "Unit found in real_pwp_records",
+        evidence: "CPCB_PWP_PDF 2026-12-01T00:00:00.000Z",
+      },
+      {
+        name: "State Match",
+        status: "pass",
+        detail: "State code: MH",
+      },
+      {
+        name: "Fact Check Status",
+        status: "flag",
+        detail: "unverifiable",
+      },
+      { name: "CTO Details", status: "pending", detail: "Not yet enriched" },
+      { name: "GSTIN", status: "pending", detail: "Not yet enriched" },
+      {
+        name: "Registered Capacity",
+        status: "pending",
+        detail: "Not yet enriched",
+      },
+    ]);
     expect(
       Object.fromEntries(
-        checks.map(({ check, status }) => [check, status]),
+        checks.slice(6).map(({ check, status }) => [check, status]),
       ),
     ).toEqual({
       certificate_registry: "pass",

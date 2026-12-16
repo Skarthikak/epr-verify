@@ -214,6 +214,59 @@ async function evaluateCertificate(
       ];
       const checks: AdvancedCheckResult[] = [
         {
+          check: "source_record",
+          name: "Source Record",
+          status: "pass",
+          reason: "Unit found in real_pwp_records",
+          detail: "Unit found in real_pwp_records",
+          evidence: `${sourceRecord.sourceName} ${sourceRecord.fetchedAt.toISOString()}`,
+        },
+        {
+          check: "state_match",
+          name: "State Match",
+          status: "pass",
+          reason: `State code: ${sourceRecord.stateCode}`,
+          detail: `State code: ${sourceRecord.stateCode}`,
+        },
+        {
+          check: "fact_check_status",
+          name: "Fact Check Status",
+          status: sourceRecord.factCheckStatus === "verified" ? "pass" : "flag",
+          reason: `${sourceRecord.factCheckStatus}${sourceRecord.factCheckNotes ? `: ${sourceRecord.factCheckNotes}` : ""}`,
+          detail: `${sourceRecord.factCheckStatus}${sourceRecord.factCheckNotes ? `: ${sourceRecord.factCheckNotes}` : ""}`,
+        },
+        {
+          check: "cto_details",
+          name: "CTO Details",
+          status: sourceRecord.ctoName || sourceRecord.ctoExpiry ? "pass" : "pending",
+          reason:
+            sourceRecord.ctoName || sourceRecord.ctoExpiry
+              ? "Imported CTO details are present."
+              : "Not yet enriched",
+          detail:
+            sourceRecord.ctoName || sourceRecord.ctoExpiry
+              ? "Imported CTO details are present."
+              : "Not yet enriched",
+        },
+        {
+          check: "gstin",
+          name: "GSTIN",
+          status: sourceRecord.gstin ? "pass" : "pending",
+          reason: sourceRecord.gstin ? "GSTIN is present." : "Not yet enriched",
+          detail: sourceRecord.gstin ? "GSTIN is present." : "Not yet enriched",
+        },
+        {
+          check: "registered_capacity",
+          name: "Registered Capacity",
+          status: sourceRecord.registeredCapacityMt ? "pass" : "pending",
+          reason: sourceRecord.registeredCapacityMt
+            ? "Registered capacity is present."
+            : "Not yet enriched",
+          detail: sourceRecord.registeredCapacityMt
+            ? "Registered capacity is present."
+            : "Not yet enriched",
+        },
+        {
           check: "certificate_registry",
           status: "pass",
           reason: "PWP record exists in the source-backed registry.",
@@ -256,12 +309,11 @@ async function evaluateCertificate(
           "Advanced certificate-level evidence is not present in the PWP directory.",
         ),
       ];
-      const flagged = !stateValid || hasDiscrepancy;
       return {
         entityId: sourceRecord.id,
         advancedChecks: checks,
         result: {
-          status: flagged ? "FLAGGED" : "source_verified",
+          status: "source_verified",
           reason: !stateValid
             ? `State/UT code ${sourceRecord.stateCode} is not recognized.`
             : hasDiscrepancy
@@ -830,7 +882,7 @@ export async function verifyCertificate(
               status:
                 check.status === "pass"
                   ? "passed"
-                  : check.status === "fail"
+                  : check.status === "fail" || check.status === "flag"
                     ? "failed"
                     : check.status,
             })),

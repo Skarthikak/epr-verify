@@ -27,8 +27,18 @@ const verificationResultSchema = z.object({
     .array(
       z.object({
         check: z.string(),
-        status: z.enum(["pass", "fail", "warning", "unavailable"]),
+        name: z.string().optional(),
+        status: z.enum([
+          "pass",
+          "fail",
+          "flag",
+          "pending",
+          "warning",
+          "unavailable",
+        ]),
         reason: z.string(),
+        detail: z.string().optional(),
+        evidence: z.union([z.string(), z.record(z.string(), z.unknown())]).optional(),
       }),
     )
     .optional(),
@@ -694,9 +704,14 @@ export default function CheckPage() {
                       {result.checks.map((check) => (
                         <CheckResultCard
                           key={check.check}
-                          check={check.check}
+                          check={check.name ?? check.check}
                           status={check.status}
-                          reason={check.reason}
+                          reason={check.detail ?? check.reason}
+                          evidence={
+                            typeof check.evidence === "string"
+                              ? check.evidence
+                              : undefined
+                          }
                         />
                       ))}
                     </div>

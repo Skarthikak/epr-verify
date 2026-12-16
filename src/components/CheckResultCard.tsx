@@ -1,11 +1,18 @@
 import StatusDot from "@/components/StatusDot";
 
-type CheckStatus = "pass" | "fail" | "warning" | "unavailable";
+type CheckStatus =
+  | "pass"
+  | "fail"
+  | "flag"
+  | "pending"
+  | "warning"
+  | "unavailable";
 
 type CheckResultCardProps = {
   check: string;
   status: CheckStatus;
   reason: string;
+  evidence?: string;
 };
 
 const statusPresentation: Record<
@@ -14,6 +21,8 @@ const statusPresentation: Record<
 > = {
   pass: { label: "Passed", tone: "green" },
   fail: { label: "Flagged", tone: "red" },
+  flag: { label: "Flagged", tone: "red" },
+  pending: { label: "Pending", tone: "amber" },
   warning: { label: "Warning", tone: "amber" },
   unavailable: { label: "Unavailable", tone: "muted" },
 };
@@ -29,6 +38,7 @@ export default function CheckResultCard({
   check,
   status,
   reason,
+  evidence,
 }: CheckResultCardProps) {
   const presentation = statusPresentation[status];
 
@@ -41,6 +51,7 @@ export default function CheckResultCard({
           <span className="check-result-card__status">{presentation.label}</span>
         </div>
         <p>{reason}</p>
+        {evidence ? <p className="text-xs text-muted">{evidence}</p> : null}
       </div>
     </article>
   );

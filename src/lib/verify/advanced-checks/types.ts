@@ -1,6 +1,8 @@
 export type AdvancedCheckStatus =
   | "pass"
   | "fail"
+  | "flag"
+  | "pending"
   | "warning"
   | "unavailable";
 
@@ -8,7 +10,9 @@ export type AdvancedCheckResult = {
   check: string;
   status: AdvancedCheckStatus;
   reason: string;
-  evidence?: Record<string, unknown>;
+  name?: string;
+  detail?: string;
+  evidence?: string | Record<string, unknown>;
 };
 
 export type BehavioralFeatures = {
