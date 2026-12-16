@@ -4,13 +4,15 @@ export type Verdict =
   | "VERIFIED"
   | "FLAGGED"
   | "UNAVAILABLE"
-  | "not_found";
+  | "not_found"
+  | "source_verified";
 
 const verdictTone: Record<Verdict, "green" | "red" | "amber"> = {
   VERIFIED: "green",
   FLAGGED: "red",
   UNAVAILABLE: "amber",
   not_found: "amber",
+  source_verified: "amber",
 };
 
 type VerdictBadgeProps = {
@@ -25,6 +27,8 @@ export default function VerdictBadge({
   const label =
     verdict === "not_found"
       ? "🔍 Not Found"
+      : verdict === "source_verified"
+        ? "Source Verified"
       : verdict.charAt(0) + verdict.slice(1).toLowerCase();
 
   return (

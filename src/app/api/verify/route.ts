@@ -114,12 +114,19 @@ export async function POST(request: Request) {
       );
     }
 
-    const result = await verifyCertificate(parsed.data.certId);
+    const result = await verifyCertificate(parsed.data.certId, {
+      refreshRequested: parsed.data.refresh,
+    });
     return Response.json({
       status: result.status,
       ...(result.reason ? { reason: result.reason } : {}),
       ...(result.message ? { message: result.message } : {}),
       ...(result.hint ? { hint: result.hint } : {}),
+      ...(result.notes ? { notes: result.notes } : {}),
+      ...(result.pendingFields
+        ? { pendingFields: result.pendingFields }
+        : {}),
+      ...(result.stale !== undefined ? { stale: result.stale } : {}),
       ...(result.data ? { data: result.data } : {}),
       ...(result.checks ? { checks: result.checks } : {}),
     });

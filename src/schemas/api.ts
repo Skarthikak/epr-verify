@@ -13,6 +13,7 @@ function sanitizedString(maxLength: number) {
 export const verifyRequestSchema = z
   .object({
     certId: sanitizedString(128),
+    refresh: z.boolean().optional(),
   })
   .strict();
 

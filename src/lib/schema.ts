@@ -133,6 +133,15 @@ export const realPwpRecords = pgTable(
       .defaultNow(),
     factCheckStatus: text("fact_check_status").notNull().default("pending"),
     factCheckNotes: text("fact_check_notes"),
+    ctoName: text("cto_name"),
+    ctoExpiry: date("cto_expiry"),
+    gstin: text("gstin"),
+    registeredCapacityMt: numeric("registered_capacity_mt"),
+    issuedLast12MonthsMt: numeric("issued_last_12_months_mt"),
+    validFrom: date("valid_from"),
+    validUntil: date("valid_until"),
+    eprCategory: text("epr_category"),
+    lastEnrichedAt: timestamp("last_enriched_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -143,6 +152,7 @@ export const realPwpRecords = pgTable(
       table.stateCode,
       table.fetchedAt,
     ),
+    index("real_pwp_records_last_enriched_idx").on(table.lastEnrichedAt),
   ],
 );
 

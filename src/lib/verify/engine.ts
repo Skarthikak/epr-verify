@@ -31,10 +31,18 @@ import { ZodError } from "zod";
 import { isIndianStateCode } from "@/lib/data/real-pwp-fact-check";
 
 export type VerifyResult = {
-  status: "VERIFIED" | "FLAGGED" | "UNAVAILABLE" | "not_found";
+  status:
+    | "VERIFIED"
+    | "FLAGGED"
+    | "UNAVAILABLE"
+    | "not_found"
+    | "source_verified";
   reason?: string;
   message?: string;
   hint?: string;
+  notes?: string[];
+  pendingFields?: string[];
+  stale?: boolean;
   data?: object;
   checks?: AdvancedCheckResult[];
 };
@@ -132,6 +140,7 @@ async function evaluateDemoCertificate(certId: string): Promise<Evaluation> {
 
 async function evaluateCertificate(
   certId: string,
+  refreshRequested = false,
 ): Promise<Evaluation> {
   const db = getDb();
   if (
@@ -145,6 +154,16 @@ async function evaluateCertificate(
         unitName: realPwpRecords.unitName,
         address: realPwpRecords.address,
         stateCode: realPwpRecords.stateCode,
+        registrationType: realPwpRecords.registrationType,
+        ctoName: realPwpRecords.ctoName,
+        ctoExpiry: realPwpRecords.ctoExpiry,
+        gstin: realPwpRecords.gstin,
+        registeredCapacityMt: realPwpRecords.registeredCapacityMt,
+        issuedLast12MonthsMt: realPwpRecords.issuedLast12MonthsMt,
+        validFrom: realPwpRecords.validFrom,
+        validUntil: realPwpRecords.validUntil,
+        eprCategory: realPwpRecords.eprCategory,
+        lastEnrichedAt: realPwpRecords.lastEnrichedAt,
         sourceUrl: realPwpRecords.sourceUrl,
         sourceName: realPwpRecords.sourceName,
         fetchedAt: realPwpRecords.fetchedAt,
@@ -157,6 +176,42 @@ async function evaluateCertificate(
     if (sourceRecord) {
       const stateValid = isIndianStateCode(sourceRecord.stateCode);
       const hasDiscrepancy = sourceRecord.factCheckStatus === "discrepancy";
+      const enrichmentFields = [
+        { name: "cto_name", label: "CTO name", value: sourceRecord.ctoName },
+        { name: "cto_expiry", label: "CTO expiry", value: sourceRecord.ctoExpiry },
+        { name: "gstin", label: "GSTIN", value: sourceRecord.gstin },
+        {
+          name: "registered_capacity_mt",
+          label: "registered capacity",
+          value: sourceRecord.registeredCapacityMt,
+        },
+        {
+          name: "issued_last_12_months_mt",
+          label: "last-12-month issuance",
+          value: sourceRecord.issuedLast12MonthsMt,
+        },
+        { name: "valid_from", label: "validity start", value: sourceRecord.validFrom },
+        { name: "valid_until", label: "validity end", value: sourceRecord.validUntil },
+        { name: "epr_category", label: "EPR category", value: sourceRecord.eprCategory },
+      ];
+      const pendingFields = enrichmentFields
+        .filter(({ value }) => value === null || value === "")
+        .map(({ name }) => name);
+      const lastEnrichedAt = sourceRecord.lastEnrichedAt;
+      const stale =
+        !lastEnrichedAt ||
+        Date.now() - lastEnrichedAt.getTime() > 30 * 24 * 60 * 60 * 1000;
+      const refreshNote = refreshRequested
+        ? process.env.SCRAPER_ENABLED === "true"
+          ? "Live verification is not configured; data is updated through authorized imports only."
+          : `Live verification unavailable. Data last enriched: ${lastEnrichedAt?.toISOString() ?? "never"}.`
+        : null;
+      const notes = [
+        ...enrichmentFields
+          .filter(({ value }) => value === null || value === "")
+          .map(({ label }) => `${label} pending enrichment.`),
+        ...(refreshNote ? [refreshNote] : []),
+      ];
       const checks: AdvancedCheckResult[] = [
         {
           check: "certificate_registry",
@@ -172,18 +227,25 @@ async function evaluateCertificate(
         },
         {
           check: "spcb_consent",
-          status: "unavailable",
-          reason: "This CPCB directory record does not provide linked CTO evidence.",
+          status: "warning",
+          reason:
+            sourceRecord.ctoName && sourceRecord.ctoExpiry
+              ? "Imported CTO details are present but not independently verified."
+              : "CTO details are pending enrichment.",
         },
         {
           check: "gstin_status",
-          status: "unavailable",
-          reason: "No GSTIN is published in this source record.",
+          status: "warning",
+          reason: sourceRecord.gstin
+            ? "Imported GSTIN is present but not independently verified."
+            : "GSTIN is pending enrichment.",
         },
         {
           check: "annual_capacity",
-          status: "unavailable",
-          reason: "Annual processing capacity is not listed in this source record.",
+          status: "warning",
+          reason: sourceRecord.registeredCapacityMt
+            ? "Imported capacity is present but not independently verified."
+            : "Capacity is pending enrichment.",
         },
         {
           check: "duplicate_certificate",
@@ -199,7 +261,7 @@ async function evaluateCertificate(
         entityId: sourceRecord.id,
         advancedChecks: checks,
         result: {
-          status: flagged ? "FLAGGED" : "VERIFIED",
+          status: flagged ? "FLAGGED" : "source_verified",
           reason: !stateValid
             ? `State/UT code ${sourceRecord.stateCode} is not recognized.`
             : hasDiscrepancy
@@ -207,10 +269,23 @@ async function evaluateCertificate(
                 "The imported public record has a fact-check discrepancy."
               : "VERIFIED (partial — 3/13 checks from public data)",
           checks,
+          notes,
+          pendingFields,
+          stale: stale || refreshRequested,
           data: {
             unitName: sourceRecord.unitName,
             address: sourceRecord.address,
             stateCode: sourceRecord.stateCode,
+            registrationType: sourceRecord.registrationType,
+            ctoName: sourceRecord.ctoName,
+            ctoExpiry: sourceRecord.ctoExpiry,
+            gstin: sourceRecord.gstin,
+            registeredCapacityMt: sourceRecord.registeredCapacityMt,
+            issuedLast12MonthsMt: sourceRecord.issuedLast12MonthsMt,
+            validFrom: sourceRecord.validFrom,
+            validUntil: sourceRecord.validUntil,
+            eprCategory: sourceRecord.eprCategory,
+            lastEnrichedAt: lastEnrichedAt?.toISOString() ?? null,
             sourceUrl: sourceRecord.sourceUrl,
             sourceName: sourceRecord.sourceName,
             fetchedAt: sourceRecord.fetchedAt.toISOString(),
@@ -653,6 +728,7 @@ async function loadAdvancedChecks(
 
 export async function verifyCertificate(
   certId: string,
+  options: { refreshRequested?: boolean } = {},
 ): Promise<VerifyResult> {
   const seedResult = getSeedCertificateResult(certId);
   if (seedResult) return seedResult;
@@ -686,7 +762,10 @@ export async function verifyCertificate(
   let evaluation: Evaluation;
 
   try {
-    evaluation = await evaluateCertificate(certId);
+    evaluation = await evaluateCertificate(
+      certId,
+      options.refreshRequested ?? false,
+    );
   } catch (error) {
     logServerError("Certificate verification evidence unavailable", error);
     try {
@@ -709,19 +788,18 @@ export async function verifyCertificate(
   }
 
   const { result } = evaluation;
-  const action =
-    result.status === "VERIFIED"
-      ? "verification_verified"
-      : result.status === "UNAVAILABLE"
-        ? "verification_unavailable"
-        : `verification_flagged:${result.reason ?? "unknown"}`;
-
-  const verdict =
-    result.status === "VERIFIED"
-      ? "verified"
-      : result.status === "UNAVAILABLE"
-        ? "unavailable"
-        : "flagged";
+  let action = `verification_flagged:${result.reason ?? "unknown"}`;
+  let verdict: "verified" | "flagged" | "unavailable" = "flagged";
+  if (result.status === "source_verified") {
+    action = "verification_source_verified";
+    verdict = "verified";
+  } else if (result.status === "VERIFIED") {
+    action = "verification_verified";
+    verdict = "verified";
+  } else if (result.status === "UNAVAILABLE") {
+    action = "verification_unavailable";
+    verdict = "unavailable";
+  }
   try {
     await getDb()
       .insert(verificationRuns)
@@ -773,6 +851,11 @@ export async function verifyCertificate(
         certId,
         verdict,
         ...(result.reason ? { reason: result.reason } : {}),
+        ...(result.notes ? { notes: result.notes } : {}),
+        ...(result.pendingFields
+          ? { pendingFields: result.pendingFields }
+          : {}),
+        ...(result.stale !== undefined ? { stale: result.stale } : {}),
         ...(result.checks ? { checks: result.checks } : {}),
       },
     });

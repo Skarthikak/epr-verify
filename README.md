@@ -3,7 +3,7 @@
 **India's first automated EPR certificate verification engine.** Scan a QR
 code on a plastic package and check whether its claimed recycling happened.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Next.js 16](https://img.shields.io/badge/Next.js-16-black?logo=next.js&logoColor=white)](https://nextjs.org/) [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)](https://typescriptlang.org/) [![Tests: 35 passing](https://img.shields.io/badge/Tests-35_passing-brightgreen)](#) [![Vulnerabilities: 0](https://img.shields.io/badge/Vulnerabilities-0-brightgreen)](#) [![Live Demo](https://img.shields.io/badge/●_Live-Demo-22c55e?style=flat-square)](https://epr-verify.vercel.app)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Next.js 16](https://img.shields.io/badge/Next.js-16-black?logo=next.js&logoColor=white)](https://nextjs.org/) [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)](https://typescriptlang.org/) [![Tests: 41 passing](https://img.shields.io/badge/Tests-41_passing-brightgreen)](#) [![Vulnerabilities: 0](https://img.shields.io/badge/Vulnerabilities-0-brightgreen)](#) [![Live Demo](https://img.shields.io/badge/●_Live-Demo-22c55e?style=flat-square)](https://epr-verify.vercel.app)
 
 > **👉 [Verify a certificate now →](https://epr-verify.vercel.app/check)**
 
@@ -26,14 +26,15 @@ graph LR
     C -->|All pass| D["🟢 VERIFIED"]
     C -->|Any fail| E["🔴 FLAGGED"]
     C -->|Source down| F["🟡 UNAVAILABLE"]
+    C -->|Public registry row found| G["🟡 SOURCE VERIFIED"]
     D --> G["📋 Hash-Chained Evidence"]
     E --> G
     F --> G
 ```
 
-| 🟢 Verified | 🔴 Flagged | 🟡 Unavailable |
-|---|---|---|
-| Every configured required check passed. | A mismatch or anomaly needs review. | A required source or record is unavailable. |
+| 🟢 Verified | 🔴 Flagged | 🟡 Unavailable | 🟡 Source verified |
+|---|---|---|---|
+| Every configured required check passed. | A mismatch or anomaly needs review. | A required source or record is unavailable. | A public registry row exists; missing details are pending authorized import. |
 
 ---
 
@@ -85,11 +86,20 @@ npm run dev
 | Supabase certificate records | 🟢 Integrated |
 | GSTIN live adapter | 🟢 Integrated |
 | CPCB PWP PDF adapter | 🟡 Parser ready; requires database import |
-| MPCB compliance dashboard | 🟡 Snapshot importer available |
+| MPCB enrichment | 🟡 Authorized CSV/JSON imports only; no live portal scraping |
 | GST IRN adapter | 🟡 Provider configuration required |
 | Live CPCB certificate registry | 🔴 Not connected |
 
-Validate public feeds with `npx tsx scripts/scrape-real-data.ts --dry-run`. Apply `supabase/migrations/008_real_pwp_data.sql` before importing records.
+Apply the migrations in `supabase/migrations/` before importing enrichment data. Enrichment accepts a user-provided CSV or JSON file with `unit_name`, `state_code`, and any of `cto_name`, `cto_expiry`, `gstin`, `registered_capacity_mt`, `issued_last_12_months_mt`, `valid_from`, `valid_until`, or `epr_category`.
+
+Preview an import before writing:
+
+```bash
+npm run enrich -- --file data/batch1.csv --dry-run
+npm run enrich -- --file data/batch1.csv
+```
+
+Imports update existing rows matched by `unit_name` and `state_code`; unmatched rows are skipped. The enrichment pipeline reads only the supplied file and does not make requests to government portals.
 
 ---
 

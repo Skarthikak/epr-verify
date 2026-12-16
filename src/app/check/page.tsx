@@ -9,10 +9,19 @@ import StatusDot from "@/components/StatusDot";
 import VerdictBadge from "@/components/VerdictBadge";
 
 const verificationResultSchema = z.object({
-  status: z.enum(["VERIFIED", "FLAGGED", "UNAVAILABLE", "not_found"]),
+  status: z.enum([
+    "VERIFIED",
+    "FLAGGED",
+    "UNAVAILABLE",
+    "not_found",
+    "source_verified",
+  ]),
   reason: z.string().optional(),
   message: z.string().optional(),
   hint: z.string().optional(),
+  notes: z.array(z.string()).optional(),
+  pendingFields: z.array(z.string()).optional(),
+  stale: z.boolean().optional(),
   data: z.record(z.string(), z.unknown()).optional(),
   checks: z
     .array(
@@ -42,6 +51,16 @@ const sampleRecordsResponseSchema = z.object({
 type VerificationResult = z.infer<typeof verificationResultSchema>;
 type SampleRecordsResponse = z.infer<typeof sampleRecordsResponseSchema>;
 type SampleRecord = SampleRecordsResponse["samples"][number];
+const ENRICHED_DETAIL_FIELDS = [
+  ["ctoName", "CTO name"],
+  ["ctoExpiry", "CTO expiry"],
+  ["gstin", "GSTIN"],
+  ["registeredCapacityMt", "Registered capacity (MT)"],
+  ["issuedLast12MonthsMt", "Issued (last 12 months, MT)"],
+  ["validFrom", "Valid from"],
+  ["validUntil", "Valid until"],
+  ["eprCategory", "EPR category"],
+] as const;
 
 type BatchRow = {
   certId: string;
@@ -66,12 +85,23 @@ function formatFetchedDate(value: string) {
   }).format(date);
 }
 
+function formatLastVerifiedDate(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("en-IN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "UTC",
+  }).format(date);
+}
+
 export default function CheckPage() {
   const [activeTab, setActiveTab] = useState<"single" | "batch">("single");
   const [certId, setCertId] = useState("");
   const [result, setResult] = useState<VerificationResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [batchInput, setBatchInput] = useState("");
   const [batchRows, setBatchRows] = useState<BatchRow[]>([]);
   const [batchError, setBatchError] = useState<string | null>(null);
@@ -157,59 +187,45 @@ export default function CheckPage() {
 
   function getDataString(
     verification: VerificationResult,
-    key:
-      | "pwpName"
-      | "ctoExpiry"
-      | "pwpGstin"
-      | "issuedQuantity"
-      | "registeredCapacity",
+    key: string,
   ): string | null {
-    const recordKey = {
-      pwpName: "pwpName",
-      ctoExpiry: "ctoExpiry",
-      pwpGstin: "gstStatus",
-      issuedQuantity: "issuedLast12MonthsMT",
-      registeredCapacity: "registeredCapacityMT",
-    }[key];
-    const value = verification.data?.[key] ?? verification.data?.[recordKey];
+    const value = verification.data?.[key];
     return typeof value === "string" || typeof value === "number"
       ? String(value)
       : null;
   }
 
   function getProcessorName(row: BatchRow): string {
-    return getDataString(row.result, "pwpName") ?? "Unavailable";
+    return (
+      getDataString(row.result, "pwpName") ??
+      getDataString(row.result, "unitName") ??
+      "Unavailable"
+    );
   }
 
-  function getCtoStatus(row: BatchRow): string {
-    if (row.result.reason === "CTO_EXPIRED") return "Expired";
-    const expiry = getDataString(row.result, "ctoExpiry");
-    if (expiry) {
-      return /^\d{4}-\d{2}-\d{2}$/.test(expiry) &&
-        expiry >= new Date().toISOString().slice(0, 10)
-        ? "Active"
-        : "Expired";
+  function getEnrichedValue(row: BatchRow, key: string): string {
+    return (
+      getDataString(row.result, key) ??
+      (typeof row.result.data?.unitName === "string" ? "⏳ Pending" : "—")
+    );
+  }
+
+  function getCto(row: BatchRow): string {
+    return `Name: ${getEnrichedValue(row, "ctoName")} · Expiry: ${getEnrichedValue(row, "ctoExpiry")}`;
+  }
+
+  function getValidity(row: BatchRow): string {
+    return `From: ${getEnrichedValue(row, "validFrom")} · Until: ${getEnrichedValue(row, "validUntil")}`;
+  }
+
+  function getLastVerified(row: BatchRow): string {
+    const lastEnrichedAt = getDataString(row.result, "lastEnrichedAt");
+    if (lastEnrichedAt) {
+      return `${formatLastVerifiedDate(lastEnrichedAt)}${row.result.stale ? " (stale)" : ""}`;
     }
-    return row.result.status === "VERIFIED" ? "Active" : "Unavailable";
-  }
-
-  function getGstStatus(row: BatchRow): string {
-    if (row.result.reason?.includes("GSTIN")) return "Inactive";
-    return getDataString(row.result, "pwpGstin")
-      ? "Active"
-      : row.result.status === "VERIFIED"
-        ? "Active"
-        : "Unavailable";
-  }
-
-  function getCapacityStatus(row: BatchRow): string {
-    if (row.result.reason === "CAPACITY_EXCEEDED") return "Exceeded";
-    const issued = Number(getDataString(row.result, "issuedQuantity"));
-    const capacity = Number(getDataString(row.result, "registeredCapacity"));
-    if (Number.isFinite(issued) && Number.isFinite(capacity)) {
-      return issued <= capacity ? "Within" : "Exceeded";
-    }
-    return row.result.status === "VERIFIED" ? "Within" : "Unavailable";
+    return typeof row.result.data?.unitName === "string"
+      ? "Not yet enriched"
+      : "—";
   }
 
   async function handleBatchVerify() {
@@ -266,6 +282,9 @@ export default function CheckPage() {
       summary: {
         verified: batchRows.filter((row) => row.result.status === "VERIFIED")
           .length,
+        sourceVerified: batchRows.filter(
+          (row) => row.result.status === "source_verified",
+        ).length,
         flagged: batchRows.filter((row) => row.result.status === "FLAGGED")
           .length,
         unavailable: batchRows.filter(
@@ -273,7 +292,9 @@ export default function CheckPage() {
         ).length,
         total: batchRows.length,
         totalTonnage: batchRows.reduce((sum, row) => {
-          const quantity = Number(getDataString(row.result, "issuedQuantity"));
+          const quantity = Number(
+            getDataString(row.result, "issuedLast12MonthsMT"),
+          );
           return sum + (Number.isFinite(quantity) ? quantity : 0);
         }, 0),
       },
@@ -331,6 +352,32 @@ export default function CheckPage() {
       setError("Could not reach the verification service. Please try again.");
     } finally {
       setIsSubmitting(false);
+    }
+  }
+
+  async function handleRefresh() {
+    setError(null);
+    setIsRefreshing(true);
+
+    try {
+      const response = await fetch("/api/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ certId, refresh: true }),
+      });
+      const payload: unknown = await response.json();
+      const parsed = response.ok
+        ? verificationResultSchema.safeParse(payload)
+        : null;
+      if (!parsed?.success) {
+        setError("Could not refresh this record.");
+        return;
+      }
+      setResult(parsed.data);
+    } catch {
+      setError("Could not reach the verification service. Please try again.");
+    } finally {
+      setIsRefreshing(false);
     }
   }
 
@@ -511,20 +558,118 @@ export default function CheckPage() {
                       </dd>
                     </div>
                   ) : null}
-                  {typeof result.data?.sourceName === "string" &&
-                  typeof result.data?.factCheckStatus === "string" &&
-                  typeof result.data?.fetchedAt === "string" ? (
-                    <div>
-                      <dt>Source record</dt>
-                      <dd>
-                        📋 Source: {formatSourceName(result.data.sourceName)} ·
-                        Fact-check: {result.data.factCheckStatus} · Fetched:{" "}
-                        {formatFetchedDate(result.data.fetchedAt)}
-                      </dd>
-                    </div>
+                  {typeof result.data?.unitName === "string" ? (
+                    <>
+                      <div>
+                        <dt>Unit/Processor Name</dt>
+                        <dd>{result.data.unitName}</dd>
+                      </div>
+                      <div>
+                        <dt>Address</dt>
+                        <dd>
+                          {typeof result.data.address === "string"
+                            ? result.data.address
+                            : "Not listed"}
+                        </dd>
+                      </div>
+                      {typeof result.data.stateCode === "string" ? (
+                        <div>
+                          <dt>State</dt>
+                          <dd>{result.data.stateCode}</dd>
+                        </div>
+                      ) : null}
+                      <div>
+                        <dt>Registration Type</dt>
+                        <dd>
+                          {typeof result.data.registrationType === "string"
+                            ? result.data.registrationType
+                            : "Not listed"}
+                        </dd>
+                      </div>
+                      {typeof result.data.sourceUrl === "string" ? (
+                        <div>
+                          <dt>Source</dt>
+                          <dd>
+                            {/^https?:\/\//i.test(result.data.sourceUrl) ? (
+                              <a
+                                href={result.data.sourceUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                {result.data.sourceUrl}
+                              </a>
+                            ) : (
+                              result.data.sourceUrl
+                            )}
+                          </dd>
+                        </div>
+                      ) : null}
+                      {typeof result.data.sourceName === "string" ? (
+                        <div>
+                          <dt>Source Name</dt>
+                          <dd>{formatSourceName(result.data.sourceName)}</dd>
+                        </div>
+                      ) : null}
+                      {typeof result.data.fetchedAt === "string" ? (
+                        <div>
+                          <dt>Fetched</dt>
+                          <dd>{formatFetchedDate(result.data.fetchedAt)}</dd>
+                        </div>
+                      ) : null}
+                      {typeof result.data.factCheckStatus === "string" ? (
+                        <div>
+                          <dt>Verification Status</dt>
+                          <dd>{result.data.factCheckStatus}</dd>
+                        </div>
+                      ) : null}
+                      {ENRICHED_DETAIL_FIELDS.map(([key, label]) => (
+                        <div key={key}>
+                          <dt>{label}</dt>
+                          <dd>
+                            {getDataString(result, key) ?? "⏳ Pending"}
+                          </dd>
+                        </div>
+                      ))}
+                      <div>
+                        <dt>Last verified</dt>
+                        <dd>
+                          {typeof result.data.lastEnrichedAt === "string"
+                            ? formatLastVerifiedDate(
+                                result.data.lastEnrichedAt,
+                              )
+                            : "Not yet enriched"}
+                          {result.stale ? " (stale)" : ""}
+                        </dd>
+                      </div>
+                    </>
                   ) : null}
                 </dl>
                 )}
+
+                {typeof result.data?.unitName === "string" ? (
+                  <>
+                    {ENRICHED_DETAIL_FIELDS.every(
+                      ([key]) => getDataString(result, key) === null,
+                    ) ? (
+                      <p className="mt-4 text-sm text-secondary">
+                        Source-verified. Full details pending enrichment.
+                      </p>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="btn btn--secondary mt-4"
+                      onClick={() => void handleRefresh()}
+                      disabled={isRefreshing}
+                    >
+                      {isRefreshing ? "Refreshing…" : "Refresh"}
+                    </button>
+                  </>
+                ) : null}
+                {result.notes?.map((note) => (
+                  <p key={note} className="mt-3 text-sm text-secondary">
+                    {note}
+                  </p>
+                ))}
 
                 {result.reason ? (
                   <p className="result-reason mt-4">{result.reason}</p>
@@ -647,6 +792,15 @@ export default function CheckPage() {
                       .length}{" "}
                     Verified
                   </span>
+                  <span className="inline-status text-amber">
+                    <StatusDot tone="amber" />
+                    {
+                      batchRows.filter(
+                        (row) => row.result.status === "source_verified",
+                      ).length
+                    }{" "}
+                    Source verified
+                  </span>
                   <span className="inline-status text-red">
                     <StatusDot tone="red" />
                     {batchRows.filter((row) => row.result.status === "FLAGGED")
@@ -689,10 +843,12 @@ export default function CheckPage() {
                     <thead>
                       <tr>
                         <th scope="col">Certificate ID</th>
-                        <th scope="col">Processor</th>
+                        <th scope="col">Unit/Processor Name</th>
                         <th scope="col">CTO</th>
                         <th scope="col">GSTIN</th>
-                        <th scope="col">Capacity</th>
+                        <th scope="col">Capacity (MT)</th>
+                        <th scope="col">Validity</th>
+                        <th scope="col">Last verified</th>
                         <th scope="col">Verdict</th>
                       </tr>
                     </thead>
@@ -701,9 +857,13 @@ export default function CheckPage() {
                         <tr key={row.certId}>
                           <td className="data-table__primary">{row.certId}</td>
                           <td>{getProcessorName(row)}</td>
-                          <td>{getCtoStatus(row)}</td>
-                          <td>{getGstStatus(row)}</td>
-                          <td>{getCapacityStatus(row)}</td>
+                          <td>{getCto(row)}</td>
+                          <td>{getEnrichedValue(row, "gstin")}</td>
+                          <td>
+                            {getEnrichedValue(row, "registeredCapacityMt")}
+                          </td>
+                          <td>{getValidity(row)}</td>
+                          <td>{getLastVerified(row)}</td>
                           <td>
                             <VerdictBadge verdict={row.result.status} />
                           </td>

@@ -221,6 +221,16 @@ describe("verifyCertificate flagged paths", () => {
           unitName: "Example PWP",
           address: null,
           stateCode: "MH",
+          registrationType: "Recycler",
+          ctoName: null,
+          ctoExpiry: null,
+          gstin: null,
+          registeredCapacityMt: null,
+          issuedLast12MonthsMt: null,
+          validFrom: null,
+          validUntil: null,
+          eprCategory: null,
+          lastEnrichedAt: null,
           sourceUrl: "https://example.test/pwp.pdf",
           sourceName: "CPCB_PWP_PDF",
           fetchedAt: new Date("2026-12-01T00:00:00.000Z"),
@@ -233,8 +243,39 @@ describe("verifyCertificate flagged paths", () => {
     const result = await verifyCertificate(recordId);
 
     expect(result).toMatchObject({
-      status: "VERIFIED",
+      status: "source_verified",
       reason: "VERIFIED (partial — 3/13 checks from public data)",
+      pendingFields: [
+        "cto_name",
+        "cto_expiry",
+        "gstin",
+        "registered_capacity_mt",
+        "issued_last_12_months_mt",
+        "valid_from",
+        "valid_until",
+        "epr_category",
+      ],
+      stale: true,
+      data: {
+        unitName: "Example PWP",
+        address: null,
+        stateCode: "MH",
+        registrationType: "Recycler",
+        ctoName: null,
+        ctoExpiry: null,
+        gstin: null,
+        registeredCapacityMt: null,
+        issuedLast12MonthsMt: null,
+        validFrom: null,
+        validUntil: null,
+        eprCategory: null,
+        lastEnrichedAt: null,
+        sourceUrl: "https://example.test/pwp.pdf",
+        sourceName: "CPCB_PWP_PDF",
+        fetchedAt: "2026-12-01T00:00:00.000Z",
+        factCheckStatus: "unverifiable",
+        factCheckNotes: null,
+      },
     });
     const checks = result.checks ?? [];
     expect(checks).toHaveLength(13);
@@ -245,9 +286,9 @@ describe("verifyCertificate flagged paths", () => {
     ).toEqual({
       certificate_registry: "pass",
       pwp_registration: "pass",
-      spcb_consent: "unavailable",
-      gstin_status: "unavailable",
-      annual_capacity: "unavailable",
+      spcb_consent: "warning",
+      gstin_status: "warning",
+      annual_capacity: "warning",
       duplicate_certificate: "pass",
       capacity_plausibility: "unavailable",
       behavioral_anomaly: "unavailable",
@@ -257,6 +298,58 @@ describe("verifyCertificate flagged paths", () => {
       transfer_anomaly: "unavailable",
       cto_chain: "unavailable",
     });
+  });
+
+  it("returns cached enrichment with a refresh note when live verification is disabled", async () => {
+    const recordId = "550e8400-e29b-41d4-a716-446655440000";
+    const lastEnrichedAt = new Date("2026-12-10T12:00:00.000Z");
+    mockDatabase([
+      [
+        {
+          id: recordId,
+          unitName: "Example PWP",
+          address: "Mumbai",
+          stateCode: "MH",
+          registrationType: "Recycler",
+          ctoName: "MPCB CTO",
+          ctoExpiry: "2027-01-31",
+          gstin: "27ABCDE1234F1Z5",
+          registeredCapacityMt: "1200",
+          issuedLast12MonthsMt: "800",
+          validFrom: "2026-01-01",
+          validUntil: "2027-01-31",
+          eprCategory: "Plastic",
+          lastEnrichedAt,
+          sourceUrl: "https://example.test/pwp.pdf",
+          sourceName: "CPCB_PWP_PDF",
+          fetchedAt: new Date("2026-12-01T00:00:00.000Z"),
+          factCheckStatus: "unverifiable",
+          factCheckNotes: null,
+        },
+      ],
+    ]);
+
+    vi.stubEnv("SCRAPER_ENABLED", "false");
+    try {
+      await expect(
+        verifyCertificate(recordId, { refreshRequested: true }),
+      ).resolves.toMatchObject({
+        status: "source_verified",
+        pendingFields: [],
+        stale: true,
+        notes: [
+          "Live verification unavailable. Data last enriched: 2026-12-10T12:00:00.000Z.",
+        ],
+        data: {
+          ctoName: "MPCB CTO",
+          gstin: "27ABCDE1234F1Z5",
+          registeredCapacityMt: "1200",
+          lastEnrichedAt: "2026-12-10T12:00:00.000Z",
+        },
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("flags a certificate whose PWP is inactive", async () => {

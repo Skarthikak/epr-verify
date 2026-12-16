@@ -1,3 +1,4 @@
+import { setDefaultResultOrder } from "node:dns";
 import postgres from "postgres";
 import {
   scoreBehavioralSamples,
@@ -20,6 +21,7 @@ type CertificateRow = {
 async function main() {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is required for batch anomaly analysis.");
+  setDefaultResultOrder("ipv4first");
   const sql = postgres(url, {
     max: 1,
     connect_timeout: 10,

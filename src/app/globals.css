@@ -478,6 +478,12 @@ button {
   color: var(--accent-amber);
 }
 
+.verdict-badge--source_verified {
+  border-color: var(--accent-amber);
+  background: var(--accent-amber-soft);
+  color: var(--accent-amber);
+}
+
 .bento-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

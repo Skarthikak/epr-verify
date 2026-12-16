@@ -1,4 +1,5 @@
 import "server-only";
+import { setDefaultResultOrder } from "node:dns";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import * as schema from "@/lib/schema";
@@ -20,6 +21,7 @@ function getPostgresClient() {
     throw new DatabaseConfigurationError();
   }
 
+  setDefaultResultOrder("ipv4first");
   globalForDatabase.__eprPostgres ??= postgres(connectionString, {
     max: 1,
     idle_timeout: 20,
