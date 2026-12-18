@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { certificateIdSchema } from "@/lib/verify/certificate-id";
 
 function sanitizedString(maxLength: number) {
   return z
@@ -12,7 +13,7 @@ function sanitizedString(maxLength: number) {
 
 export const verifyRequestSchema = z
   .object({
-    certId: sanitizedString(128),
+    certId: certificateIdSchema,
     refresh: z.boolean().optional(),
   })
   .strict();

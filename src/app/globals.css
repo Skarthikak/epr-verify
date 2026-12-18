@@ -472,7 +472,15 @@ button {
   color: var(--accent-red);
 }
 
-.verdict-badge--unavailable {
+.verdict-badge--expired,
+.verdict-badge--revoked {
+  border-color: var(--accent-red);
+  background: var(--accent-red-soft);
+  color: var(--accent-red);
+}
+
+.verdict-badge--unavailable,
+.verdict-badge--not_found {
   border-color: var(--accent-amber);
   background: var(--accent-amber-soft);
   color: var(--accent-amber);

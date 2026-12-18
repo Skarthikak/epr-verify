@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { getDb } from "@/lib/db";
+import { getDb, hasDatabaseConnectionConfigured } from "@/lib/db";
 import { apiRateLimits } from "@/lib/schema";
 
 const WINDOW_MS = 60_000;
@@ -55,7 +55,7 @@ export async function rateLimitRequest(
     .update(`${scope}\u0000${requestIp(request)}`)
     .digest("hex");
 
-  if (!process.env.DATABASE_URL) {
+  if (!(await hasDatabaseConnectionConfigured())) {
     if (process.env.NODE_ENV === "production") {
       throw new Error("DATABASE_URL is required for production rate limiting.");
     }
@@ -66,7 +66,7 @@ export async function rateLimitRequest(
   const expiredBefore = new Date(now - WINDOW_MS);
   const expiredBeforeIso = expiredBefore.toISOString();
   const windowStartedAtIso = windowStartedAt.toISOString();
-  const [bucket] = await getDb()
+  const [bucket] = await (await getDb())
     .insert(apiRateLimits)
     .values({ key, windowStartedAt, count: 1 })
     .onConflictDoUpdate({

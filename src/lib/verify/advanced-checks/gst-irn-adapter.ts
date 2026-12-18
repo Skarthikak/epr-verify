@@ -20,7 +20,7 @@ export async function checkGstIrnWithCache(input: {
     });
   }
 
-  const db = getDb();
+  const db = await getDb();
   try {
     const [cached] = await db
       .select()

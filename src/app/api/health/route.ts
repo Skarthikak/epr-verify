@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 
 export async function GET() {
   try {
-    const [summary] = await getDb()
+    const [summary] = await (await getDb())
       .select({
         recordsTotal: sql<number>`count(*)::int`,
         recordsEnriched: sql<number>`count(*) filter (where ${realPwpRecords.lastEnrichedAt} is not null)::int`,

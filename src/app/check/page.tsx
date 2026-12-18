@@ -7,15 +7,19 @@ import CheckResultCard from "@/components/CheckResultCard";
 import ProgressBar from "@/components/ProgressBar";
 import StatusDot from "@/components/StatusDot";
 import VerdictBadge from "@/components/VerdictBadge";
+import { normalizeCertificateId } from "@/lib/verify/certificate-id";
 
 const verificationResultSchema = z.object({
   status: z.enum([
     "VERIFIED",
     "FLAGGED",
+    "EXPIRED",
+    "REVOKED",
     "UNAVAILABLE",
-    "not_found",
-    "source_verified",
+    "NOT_FOUND",
+    "SOURCE_VERIFIED",
   ]),
+  reasonCode: z.string().optional(),
   reason: z.string().optional(),
   message: z.string().optional(),
   hint: z.string().optional(),
@@ -37,11 +41,13 @@ const verificationResultSchema = z.object({
           "unavailable",
         ]),
         reason: z.string(),
-        detail: z.string().optional(),
-        evidence: z.union([z.string(), z.record(z.string(), z.unknown())]).optional(),
       }),
     )
     .optional(),
+});
+const verificationErrorSchema = z.object({
+  error: z.string(),
+  reasonCode: z.string().regex(/^[A-Z0-9_]{2,64}$/),
 });
 
 const sampleRecordsResponseSchema = z.object({
@@ -52,7 +58,6 @@ const sampleRecordsResponseSchema = z.object({
       stateCode: z.string(),
       sourceName: z.string(),
       fetchedAt: z.string(),
-      factCheckStatus: z.literal("unverifiable"),
     }),
   ),
   totalRecords: z.number().int().nonnegative(),
@@ -64,7 +69,7 @@ type SampleRecord = SampleRecordsResponse["samples"][number];
 const ENRICHED_DETAIL_FIELDS = [
   ["ctoName", "CTO name"],
   ["ctoExpiry", "CTO expiry"],
-  ["gstin", "GSTIN"],
+  ["maskedGstin", "GSTIN (masked)"],
   ["registeredCapacityMt", "Registered capacity (MT)"],
   ["issuedLast12MonthsMt", "Issued (last 12 months, MT)"],
   ["validFrom", "Valid from"],
@@ -159,7 +164,12 @@ export default function CheckPage() {
       .split(/[\n,]/)
       .map((entry) => entry.trim())
       .filter(Boolean);
-    return [...new Set(candidates)].slice(0, 25);
+    const normalized = candidates.map(normalizeCertificateId);
+    if (normalized.some((id) => id === null)) {
+      throw new Error("One or more Certificate IDs are invalid.");
+    }
+    return [...new Set(normalized.filter((id): id is string => id !== null))]
+      .slice(0, 25);
   }
 
   async function parseCsvFile(file: File) {
@@ -239,11 +249,19 @@ export default function CheckPage() {
   }
 
   async function handleBatchVerify() {
-    const certificateIds = parseCertificateIds(batchInput);
     setBatchError(null);
     setBatchRows([]);
     setBatchTimestamp(null);
 
+    let certificateIds: string[];
+    try {
+      certificateIds = parseCertificateIds(batchInput);
+    } catch (error) {
+      setBatchError(
+        error instanceof Error ? error.message : "Certificate IDs are invalid.",
+      );
+      return;
+    }
     if (certificateIds.length === 0) {
       setBatchError("Enter at least one Certificate ID.");
       return;
@@ -260,14 +278,20 @@ export default function CheckPage() {
           body: JSON.stringify({ certId: id }),
         });
         const payload: unknown = await response.json();
-        const parsed = response.ok
-          ? verificationResultSchema.safeParse(payload)
-          : null;
-        const verifiedResult: VerificationResult = parsed?.success
+        const parsed = verificationResultSchema.safeParse(payload);
+        const apiError = verificationErrorSchema.safeParse(payload);
+        const verifiedResult: VerificationResult = parsed.success
           ? parsed.data
-          : {
-              status: "FLAGGED",
-              reason: "Verification request failed.",
+          : apiError.success
+            ? {
+                status: "UNAVAILABLE",
+                reasonCode: apiError.data.reasonCode,
+                reason: apiError.data.error,
+              }
+            : {
+              status: "UNAVAILABLE",
+              reasonCode: "INVALID_SERVICE_RESPONSE",
+              reason: "The verification service returned an unexpected response.",
             };
         const hash = await sha256(
           JSON.stringify({ certId: id, result: verifiedResult }),
@@ -293,9 +317,15 @@ export default function CheckPage() {
         verified: batchRows.filter((row) => row.result.status === "VERIFIED")
           .length,
         sourceVerified: batchRows.filter(
-          (row) => row.result.status === "source_verified",
+          (row) => row.result.status === "SOURCE_VERIFIED",
         ).length,
         flagged: batchRows.filter((row) => row.result.status === "FLAGGED")
+          .length,
+        expired: batchRows.filter((row) => row.result.status === "EXPIRED")
+          .length,
+        revoked: batchRows.filter((row) => row.result.status === "REVOKED")
+          .length,
+        notFound: batchRows.filter((row) => row.result.status === "NOT_FOUND")
           .length,
         unavailable: batchRows.filter(
           (row) => row.result.status === "UNAVAILABLE",
@@ -329,15 +359,27 @@ export default function CheckPage() {
     event.preventDefault();
     setResult(null);
     setError(null);
+    const normalizedCertId = normalizeCertificateId(certId);
+    if (!normalizedCertId) {
+      setError("Enter a valid Certificate ID.");
+      return;
+    }
+    setCertId(normalizedCertId);
     setIsSubmitting(true);
 
     try {
       const response = await fetch("/api/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ certId }),
+        body: JSON.stringify({ certId: normalizedCertId }),
       });
       const payload: unknown = await response.json();
+      const parsed = verificationResultSchema.safeParse(payload);
+
+      if (parsed.success && (response.status === 404 || response.status === 503)) {
+        setResult(parsed.data);
+        return;
+      }
 
       if (!response.ok) {
         const message =
@@ -351,7 +393,6 @@ export default function CheckPage() {
         return;
       }
 
-      const parsed = verificationResultSchema.safeParse(payload);
       if (!parsed.success) {
         setError("The verification service returned an unexpected response.");
         return;
@@ -370,16 +411,19 @@ export default function CheckPage() {
     setIsRefreshing(true);
 
     try {
+      const normalizedCertId = normalizeCertificateId(certId);
+      if (!normalizedCertId) {
+        setError("Enter a valid Certificate ID.");
+        return;
+      }
       const response = await fetch("/api/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ certId, refresh: true }),
+        body: JSON.stringify({ certId: normalizedCertId, refresh: true }),
       });
       const payload: unknown = await response.json();
-      const parsed = response.ok
-        ? verificationResultSchema.safeParse(payload)
-        : null;
-      if (!parsed?.success) {
+      const parsed = verificationResultSchema.safeParse(payload);
+      if (!parsed.success) {
         setError("Could not refresh this record.");
         return;
       }
@@ -501,7 +545,7 @@ export default function CheckPage() {
               </>
             ) : (
               <div aria-live="polite">
-                {result.status === "not_found" ? (
+                {result.status === "NOT_FOUND" ? (
                   <div className="result-heading">
                     <span className="verdict-badge verdict-badge--unavailable verdict-badge--large">
                       <StatusDot tone="amber" />
@@ -528,7 +572,7 @@ export default function CheckPage() {
                 </div>
                 )}
 
-                {result.status === "not_found" ? (
+                {result.status === "NOT_FOUND" ? (
                   <>
                     <p className="result-reason mt-4">
                       This certificate ID isn&apos;t in our records yet.
@@ -626,12 +670,6 @@ export default function CheckPage() {
                           <dd>{formatFetchedDate(result.data.fetchedAt)}</dd>
                         </div>
                       ) : null}
-                      {typeof result.data.factCheckStatus === "string" ? (
-                        <div>
-                          <dt>Verification Status</dt>
-                          <dd>{result.data.factCheckStatus}</dd>
-                        </div>
-                      ) : null}
                       {ENRICHED_DETAIL_FIELDS.map(([key, label]) => (
                         <div key={key}>
                           <dt>{label}</dt>
@@ -690,37 +728,28 @@ export default function CheckPage() {
                   </p>
                 ) : null}
 
+                {result.checks?.length ? (
                 <section className="mt-6" aria-labelledby="check-results-heading">
                   <div className="mb-3 flex items-center justify-between gap-3">
                     <h2 id="check-results-heading" className="section-title">
                       Check results
                     </h2>
                     <span className="text-xs text-muted">
-                      {result.checks?.length ?? 0} detailed results
+                      {result.checks.length} detailed results
                     </span>
                   </div>
-                  {result.checks?.length ? (
-                    <div className="check-grid">
-                      {result.checks.map((check) => (
-                        <CheckResultCard
-                          key={check.check}
-                          check={check.name ?? check.check}
-                          status={check.status}
-                          reason={check.detail ?? check.reason}
-                          evidence={
-                            typeof check.evidence === "string"
-                              ? check.evidence
-                              : undefined
-                          }
-                        />
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="panel panel--compact text-sm text-secondary">
-                      Per-check details were not returned for this result.
-                    </p>
-                  )}
+                  <div className="check-grid">
+                    {result.checks.map((check) => (
+                      <CheckResultCard
+                        key={check.check}
+                        check={check.name ?? check.check}
+                        status={check.status}
+                        reason={check.reason}
+                      />
+                    ))}
+                  </div>
                 </section>
+                ) : null}
               </div>
             )}
           </section>
@@ -811,7 +840,7 @@ export default function CheckPage() {
                     <StatusDot tone="amber" />
                     {
                       batchRows.filter(
-                        (row) => row.result.status === "source_verified",
+                        (row) => row.result.status === "SOURCE_VERIFIED",
                       ).length
                     }{" "}
                     Source verified
@@ -821,6 +850,24 @@ export default function CheckPage() {
                     {batchRows.filter((row) => row.result.status === "FLAGGED")
                       .length}{" "}
                     Flagged
+                  </span>
+                  <span className="inline-status text-red">
+                    <StatusDot tone="red" />
+                    {batchRows.filter((row) => row.result.status === "EXPIRED")
+                      .length}{" "}
+                    Expired
+                  </span>
+                  <span className="inline-status text-red">
+                    <StatusDot tone="red" />
+                    {batchRows.filter((row) => row.result.status === "REVOKED")
+                      .length}{" "}
+                    Revoked
+                  </span>
+                  <span className="inline-status text-amber">
+                    <StatusDot tone="amber" />
+                    {batchRows.filter((row) => row.result.status === "NOT_FOUND")
+                      .length}{" "}
+                    Not found
                   </span>
                   <span className="inline-status text-amber">
                     <StatusDot tone="amber" />
@@ -873,7 +920,7 @@ export default function CheckPage() {
                           <td className="data-table__primary">{row.certId}</td>
                           <td>{getProcessorName(row)}</td>
                           <td>{getCto(row)}</td>
-                          <td>{getEnrichedValue(row, "gstin")}</td>
+                          <td>{getEnrichedValue(row, "maskedGstin")}</td>
                           <td>
                             {getEnrichedValue(row, "registeredCapacityMt")}
                           </td>

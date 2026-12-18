@@ -14,7 +14,7 @@ type AuditEntry = {
 };
 
 export async function appendAuditEntry(entry: AuditEntry) {
-  const db = getDb();
+  const db = await getDb();
 
   await db.transaction(async (transaction) => {
     await transaction.execute(sql`select pg_advisory_xact_lock(73410921)`);

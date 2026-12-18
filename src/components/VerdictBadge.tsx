@@ -3,16 +3,20 @@ import StatusDot from "@/components/StatusDot";
 export type Verdict =
   | "VERIFIED"
   | "FLAGGED"
+  | "EXPIRED"
+  | "REVOKED"
   | "UNAVAILABLE"
-  | "not_found"
-  | "source_verified";
+  | "NOT_FOUND"
+  | "SOURCE_VERIFIED";
 
 const verdictTone: Record<Verdict, "green" | "red" | "amber"> = {
   VERIFIED: "green",
   FLAGGED: "red",
+  EXPIRED: "red",
+  REVOKED: "red",
   UNAVAILABLE: "amber",
-  not_found: "amber",
-  source_verified: "amber",
+  NOT_FOUND: "amber",
+  SOURCE_VERIFIED: "amber",
 };
 
 type VerdictBadgeProps = {
@@ -25,9 +29,9 @@ export default function VerdictBadge({
   size = "default",
 }: VerdictBadgeProps) {
   const label =
-    verdict === "not_found"
-      ? "🔍 Not Found"
-      : verdict === "source_verified"
+    verdict === "NOT_FOUND"
+      ? "Not Found"
+      : verdict === "SOURCE_VERIFIED"
         ? "Source Verified"
       : verdict.charAt(0) + verdict.slice(1).toLowerCase();
 

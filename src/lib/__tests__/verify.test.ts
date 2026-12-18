@@ -1,12 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { appendAuditEntryMock, getDbMock, verifyGstinMock } = vi.hoisted(() => ({
+const {
+  appendAuditEntryMock,
+  getDbMock,
+  hasDatabaseConnectionConfiguredMock,
+  verifyGstinMock,
+} = vi.hoisted(() => ({
   appendAuditEntryMock: vi.fn(),
   getDbMock: vi.fn(),
+  hasDatabaseConnectionConfiguredMock: vi.fn(async () =>
+    Boolean(process.env.DATABASE_URL),
+  ),
   verifyGstinMock: vi.fn(),
 }));
 
-vi.mock("@/lib/db", () => ({ getDb: getDbMock }));
+vi.mock("@/lib/db", () => ({
+  getDb: getDbMock,
+  hasDatabaseConnectionConfigured: hasDatabaseConnectionConfiguredMock,
+}));
 vi.mock("@/lib/gstn", () => ({ verifyGstin: verifyGstinMock }));
 vi.mock("@/lib/security/audit-logger", () => ({
   appendAuditEntry: appendAuditEntryMock,
@@ -55,18 +66,37 @@ function mockDatabase(selectResults: unknown[][]) {
 }
 
 const activeCertificate = {
-  id: "certificate-id",
+  id: "550e8400-e29b-41d4-a716-446655440001",
   certId: "CERT-1",
   certificateStatus: "active",
-  pwpId: "pwp-id",
+  pwpId: "550e8400-e29b-41d4-a716-446655440002",
+  piboId: "550e8400-e29b-41d4-a716-446655440003",
   quantityKg: "10000",
   recycledContent: "50",
   pwpName: "Processor",
   pwpGstin: "GSTIN-1",
   pwpStatus: "ACTIVE",
   registeredCapacityKg: "100000",
-  pwpRecordId: "pwp-record-id",
+  pwpRecordId: "550e8400-e29b-41d4-a716-446655440004",
+  pwpAddress: "Processor address",
+  pwpRegisteredAt: null,
+  pwpState: "MH",
+  pwpInspectionDate: null,
   piboName: "Brand",
+  piboGstin: null,
+  piboAnnualPlasticUsageKg: null,
+  invoiceIrn: null,
+  certificateAddress: null,
+  issueDate: new Date("2026-01-01T00:00:00.000Z"),
+  expiryDate: new Date("2027-01-01T00:00:00.000Z"),
+};
+
+const activeCto = {
+  id: "550e8400-e29b-41d4-a716-446655440005",
+  totalIntakeKg: null,
+  issueDate: "2026-01-01",
+  sourceState: "MH",
+  issuingBody: "MPCB",
 };
 
 describe("verifyCertificate flagged paths", () => {
@@ -78,7 +108,7 @@ describe("verifyCertificate flagged paths", () => {
     mockDatabase([[]]);
 
     await expect(verifyCertificate("MISSING")).resolves.toMatchObject({
-      status: "not_found",
+      status: "NOT_FOUND",
       checks: [],
     });
   });
@@ -86,6 +116,7 @@ describe("verifyCertificate flagged paths", () => {
   describe("verifyCertificate demo mode", () => {
     beforeEach(() => {
       vi.stubEnv("NODE_ENV", "development");
+      vi.stubEnv("DATA_MODE", "mock");
     });
 
     afterEach(() => {
@@ -104,7 +135,7 @@ describe("verifyCertificate flagged paths", () => {
 
     it("returns not_found for unknown certificate IDs", async () => {
       await expect(verifyCertificate("UNKNOWN-CERT")).resolves.toMatchObject({
-        status: "not_found",
+        status: "NOT_FOUND",
         checks: [],
       });
     });
@@ -119,35 +150,25 @@ describe("verifyCertificate flagged paths", () => {
       try {
         await expect(verifyCertificate("CERT-FAIL")).resolves.toMatchObject({
           status: "UNAVAILABLE",
-          message: "Database temporarily unreachable. Try again later.",
+          message: "The verification service is temporarily unavailable.",
         });
       } finally {
         vi.unstubAllEnvs();
       }
     });
 
-    it("short-circuits seed samples before database access in production mode", async () => {
+    it("does not trust local demo fixtures in production mode", async () => {
       vi.stubEnv("DATABASE_URL", "postgres://fixture.invalid/epr");
       vi.stubEnv("NODE_ENV", "production");
-      getDbMock.mockImplementation(() => {
-        throw new Error("database should not be queried for samples");
-      });
+      mockDatabase([[], [], [], []]);
 
       try {
-        await expect(verifyCertificate("TEST-001")).resolves.toMatchObject({
-          status: "VERIFIED",
-        });
-        await expect(verifyCertificate("TEST-002")).resolves.toMatchObject({
-          status: "VERIFIED",
-        });
-        await expect(verifyCertificate("TEST-003")).resolves.toMatchObject({
-          status: "UNAVAILABLE",
-        });
-        await expect(verifyCertificate("TEST-004")).resolves.toMatchObject({
-          status: "FLAGGED",
-          reason: "CAPACITY_EXCEEDED",
-        });
-        expect(getDbMock).not.toHaveBeenCalled();
+        for (const certId of ["TEST-001", "TEST-002", "TEST-003", "TEST-004"]) {
+          await expect(verifyCertificate(certId)).resolves.toMatchObject({
+            status: "NOT_FOUND",
+          });
+        }
+        expect(getDbMock).toHaveBeenCalled();
       } finally {
         vi.unstubAllEnvs();
       }
@@ -240,8 +261,9 @@ describe("verifyCertificate flagged paths", () => {
     const result = await verifyCertificate(recordId);
 
     expect(result).toMatchObject({
-      status: "source_verified",
-      reason: "VERIFIED (partial — 3/13 checks from public data)",
+      status: "SOURCE_VERIFIED",
+      reason:
+        "A public processor registry row was found; this is not certificate verification.",
       pendingFields: [
         "cto_name",
         "cto_expiry",
@@ -291,7 +313,7 @@ describe("verifyCertificate flagged paths", () => {
       {
         name: "Fact Check Status",
         status: "flag",
-        detail: "unverifiable",
+        detail: "The imported source record needs review.",
       },
       { name: "CTO Details", status: "pending", detail: "Not yet enriched" },
       { name: "GSTIN", status: "pending", detail: "Not yet enriched" },
@@ -356,7 +378,7 @@ describe("verifyCertificate flagged paths", () => {
       await expect(
         verifyCertificate(recordId, { refreshRequested: true }),
       ).resolves.toMatchObject({
-        status: "source_verified",
+        status: "SOURCE_VERIFIED",
         pendingFields: [],
         stale: true,
         notes: [
@@ -383,6 +405,32 @@ describe("verifyCertificate flagged paths", () => {
     });
   });
 
+  it.each([
+    ["expired", "EXPIRED", "CERTIFICATE_EXPIRED"],
+    ["revoked", "REVOKED", "CERTIFICATE_REVOKED"],
+  ] as const)(
+    "returns %s certificates with a distinct status",
+    async (certificateStatus, status, reasonCode) => {
+      mockDatabase([
+        [
+          {
+            ...activeCertificate,
+            certificateStatus,
+            expiryDate:
+              certificateStatus === "expired"
+                ? new Date("2025-01-01T00:00:00.000Z")
+                : new Date("2027-01-01T00:00:00.000Z"),
+          },
+        ],
+      ]);
+
+      await expect(verifyCertificate("CERT-1")).resolves.toMatchObject({
+        status,
+        reasonCode,
+      });
+    },
+  );
+
   it("flags a certificate without a current active CTO", async () => {
     mockDatabase([[activeCertificate], []]);
 
@@ -393,7 +441,7 @@ describe("verifyCertificate flagged paths", () => {
   });
 
   it("flags a certificate when GSTIN verification is cancelled", async () => {
-    mockDatabase([[activeCertificate], [{ id: "cto-id" }]]);
+    mockDatabase([[activeCertificate], [activeCto]]);
     verifyGstinMock.mockResolvedValue({ status: "CANCELLED" });
 
     await expect(verifyCertificate("CERT-1")).resolves.toMatchObject({
@@ -406,7 +454,7 @@ describe("verifyCertificate flagged paths", () => {
   it("flags certificates that exceed registered capacity", async () => {
     mockDatabase([
       [activeCertificate],
-      [{ id: "cto-id" }],
+      [activeCto],
       [{ exceedsCapacity: true }],
     ]);
     verifyGstinMock.mockResolvedValue({ status: "ACTIVE" });
@@ -421,7 +469,7 @@ describe("verifyCertificate flagged paths", () => {
   it("flags a duplicate external certificate ID", async () => {
     mockDatabase([
       [activeCertificate],
-      [{ id: "cto-id" }],
+      [activeCto],
       [{ exceedsCapacity: false }],
       [{ id: "certificate-id" }, { id: "duplicate-id" }],
     ]);

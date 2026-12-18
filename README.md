@@ -1,129 +1,201 @@
 # EPR Verify
 
-**India's first automated EPR certificate verification engine.** Scan a QR
-code on a plastic package and check whether its claimed recycling happened.
+EPR Verify is a Next.js application for looking up certificate and processor
+records and presenting the evidence available to the service. It is not a
+government registry and does not independently prove that physical recycling
+occurred.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Next.js 16](https://img.shields.io/badge/Next.js-16-black?logo=next.js&logoColor=white)](https://nextjs.org/) [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)](https://typescriptlang.org/) [![Tests: 41 passing](https://img.shields.io/badge/Tests-41_passing-brightgreen)](#) [![Vulnerabilities: 0](https://img.shields.io/badge/Vulnerabilities-0-brightgreen)](#) [![Live Demo](https://img.shields.io/badge/●_Live-Demo-22c55e?style=flat-square)](https://epr-verify.vercel.app)
-
-> **👉 [Verify a certificate now →](https://epr-verify.vercel.app/check)**
-
----
-
-## The Problem in One Sentence
-
-India's plastic rules require companies to prove they arranged recycling — but **nobody can verify that proof is real.**
-
-Regulators do manual spot-checks; consumers have no way to check, and courts have no digital evidence trail. A company can print a QR code on a bottle and claim compliance with zero accountability.
-
----
-
-## How EPR Verify Solves It
+## Architecture
 
 ```mermaid
-graph LR
-    A["📱 Scan QR / Enter ID"] --> B["⚡ 13 Automated Checks"]
-    B --> C{"Verdict"}
-    C -->|All pass| D["🟢 VERIFIED"]
-    C -->|Any fail| E["🔴 FLAGGED"]
-    C -->|Source down| F["🟡 UNAVAILABLE"]
-    C -->|Public registry row found| G["🟡 SOURCE VERIFIED"]
-    D --> G["📋 Hash-Chained Evidence"]
-    E --> G
-    F --> G
+flowchart LR
+  Browser["Browser / QR scanner"] --> Check["/check"]
+  Browser --> QR["/qr/[id]"]
+  Check --> VerifyAPI["POST /api/verify"]
+  QR --> VerifyAPI
+  VerifyAPI --> Normalize["Zod ID validation + normalization"]
+  Normalize --> Limit["Rate limit"]
+  Limit --> Engine["Verification engine"]
+  Engine --> DB["PostgreSQL / Supabase"]
+  Engine --> Project["Public response allowlist"]
+  Project --> Browser
+  SampleAPI["GET /api/verify/samples"] --> PublicView["public_real_pwp_samples view"]
+  PublicView --> DB
+  Auth["Supabase Auth and app features"] -. separate .-> Browser
 ```
 
-| 🟢 Verified | 🔴 Flagged | 🟡 Unavailable | 🟡 Source verified |
-|---|---|---|---|
-| Every configured required check passed. | A mismatch or anomaly needs review. | A required source or record is unavailable. | A public registry row exists; missing details are pending authorized import. |
+## Verification routes
 
----
-
-## Verification Gates
-| Basic Gate (1-6) | Advanced Gate (7-13) |
+| Route | Purpose |
 |---|---|
-| Certificate, PWP, CTO, GST, capacity, and duplicate checks. | Capacity, behavior, network, IRN, cross-source, transfer, and CTO-chain checks. |
+| `/qr/[id]` | QR-friendly page that calls the same verifier as the lookup form. |
+| `/check` | Single-certificate and batch lookup. IDs are URL-decoded, Unicode-normalized, trimmed, uppercased, validated, and deduplicated before lookup. |
+| `POST /api/verify` | Accepts `{ "certId": "..." }`; optional `refresh: true` requests refresh where supported. |
+| `GET /api/verify/samples` | Returns a small, allowlisted set of source-backed processor samples. |
+| `GET /api/health` | Database health summary. |
 
-## The EPR Verify Seal
-```text
-+-------------------------+
-| EPR VERIFY - DEMO ONLY  |
-| ID: EXAMPLE-001         |
-| RESULT: VERIFIED*       |
-+-------------------------+
-```
+Verification outcomes are deliberately distinct:
 
-*Illustrative only. Not an official CPCB mark or proof of recycling.*
+| Status | Meaning | HTTP status |
+|---|---|---:|
+| `VERIFIED` | The certificate record is active and configured checks passed. | 200 |
+| `EXPIRED` | The certificate is expired. | 200 |
+| `REVOKED` | The certificate is recorded as revoked. | 200 |
+| `FLAGGED` | A check found a mismatch or concern that needs review. | 200 |
+| `SOURCE_VERIFIED` | A public processor registry row was found; this is **not** certificate verification. | 200 |
+| `NOT_FOUND` | The ID is valid, but no matching certificate exists in the configured data. | 404 |
+| `UNAVAILABLE` | Verification could not be completed. The response includes a stable `reasonCode`; no raw database or provider errors are returned. | 503 |
 
----
+Batch results retain these statuses per ID. An absent certificate is not counted
+as an unavailable service result, and results without checks do not display a
+misleading “0 detailed results” list.
 
-## Who Uses This
+## Security and data handling
 
-| Audience | Use |
-|---|---|
-| Companies | Review certificate and processor status |
-| Regulators | Prioritize cases for follow-up |
-| Compliance teams | Inspect evidence and anomalies |
-| Consumers | Open linked certificate results |
-| Courts | Trace hash-chained evidence |
+- The API validates request IDs with Zod before querying. Database rows used for
+  verification and sample responses are also validated before use.
+- API responses pass through a public-field allowlist. GSTINs are masked;
+  operator fact-check notes, evidence payloads, and internal metadata are not
+  included in public verification responses.
+- Migration `009_public_pwp_sample_view.sql` revokes direct `anon` and
+  `authenticated` access to the source tables. It exposes only sample ID, unit
+  name, state, source name, and fetch time through
+  `public.public_real_pwp_samples`.
+- `SUPABASE_SERVICE_ROLE_KEY` is server-only. Never prefix it with
+  `NEXT_PUBLIC_` or put it in browser code. Public browser Supabase access uses
+  only the anon key and must remain protected by RLS.
+- `DATABASE_URL` is server-side. Cloudflare Workers can use a server-side
+  Hyperdrive binding named `HYPERDRIVE` instead.
 
----
+Apply the SQL migration to each Supabase environment before deploying code that
+uses the restricted sample view. Existing applied migrations are left intact;
+the security change is forward-only.
 
-## Quick Start
+## Local setup
+
+Requirements: Node.js 22+ and npm.
+
+1. Install dependencies and create a local environment file:
+
+   ```bash
+   npm ci
+   cp .env.example .env.local
+   ```
+
+2. Start the optional local PostgreSQL container:
+
+   ```bash
+   docker compose up -d postgres
+   ```
+
+3. Use a PostgreSQL connection in `DATABASE_URL`. The included local container
+   uses:
+
+   ```text
+   postgresql://epr_verify:epr_verify_local@localhost:5432/epr_verify
+   ```
+
+   Set `DATABASE_SSL=false` for that local database. Use your own credentials
+   and a managed TLS connection in deployed environments.
+
+4. Configure `NEXT_PUBLIC_SUPABASE_URL` and
+   `NEXT_PUBLIC_SUPABASE_ANON_KEY` for Supabase-backed application features.
+   Keep `SUPABASE_SERVICE_ROLE_KEY` server-side and only set it if a server
+   feature requires it.
+
+5. Apply the Drizzle schema and any environment-specific SQL migrations, then
+   start the app:
+
+   ```bash
+   npm run db:push
+   npm run dev
+   ```
+
+   `npm run db:push` syncs the Drizzle schema; it does not apply the custom
+   Supabase RLS/view migrations. Apply those through the Supabase migration
+   workflow after reviewing the target project's migration history.
+
+   In local development, `DATA_MODE=mock` enables bundled sample records when
+   no database is configured. Do not use mock mode in production.
+
+Useful checks:
+
 ```bash
-git clone https://github.com/Skarthikak/epr-verify.git
-cd epr-verify
-npm install
-cp .env.example .env.local
-npm run dev
+npm run typecheck
+npm run lint
+npm test
+npm run build
 ```
 
----
+## Deployment
 
-## Data Sources
+### Vercel
 
-| Source | Status |
-|---|---|
-| Supabase certificate records | 🟢 Integrated |
-| GSTIN live adapter | 🟢 Integrated |
-| CPCB PWP PDF adapter | 🟡 Parser ready; requires database import |
-| MPCB enrichment | 🟡 Authorized CSV/JSON imports only; no live portal scraping |
-| GST IRN adapter | 🟡 Provider configuration required |
-| Live CPCB certificate registry | 🔴 Not connected |
+The current production deployment path is Vercel: `.github/workflows/ci.yml`
+deploys the `main` branch to the Vercel project `epr-verify`. Configure
+environment variables in that Vercel project's Production and Preview
+environments as appropriate:
 
-Apply the migrations in `supabase/migrations/` before importing enrichment data. Enrichment accepts a user-provided CSV or JSON file with `unit_name`, `state_code`, and any of `cto_name`, `cto_expiry`, `gstin`, `registered_capacity_mt`, `issued_last_12_months_mt`, `valid_from`, `valid_until`, or `epr_category`.
+- `DATABASE_URL` (required for live database verification and persistent rate
+  limiting)
+- `DATABASE_SSL` (set to `true` when the selected PostgreSQL provider requires
+  TLS)
+- `APP_ORIGIN` (the exact public origin, such as `https://example.com`)
+- `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` (Supabase
+  browser/server clients)
+- `SUPABASE_SERVICE_ROLE_KEY` (server-only, only if required by a server
+  feature)
+- Optional provider configuration: `GSP_API_KEY`, `GSP_BASE_URL`,
+  `GSTIN_API_KEY`, `GSTN_IRN_API_URL`, `GSTN_IRN_API_TOKEN`,
+  `KNOWN_CTO_ISSUERS`, and `SCRAPER_ENABLED`.
 
-Preview an import before writing:
+The checked-in workflow establishes Vercel as the active deployment target; it
+does not confirm that project secrets are populated. Verify the variable names
+and values in Vercel's environment settings without exposing secret values.
+
+### Cloudflare
+
+`wrangler.toml` and `open-next.config.ts` configure OpenNext for **Cloudflare
+Workers**. This is not a dynamic Next.js Pages deployment. Cloudflare Pages
+supports static Next.js output; use Workers for this app's server-rendered
+routes and API handlers.
+
+For Workers, enable the `nodejs_compat` compatibility flag and create a
+Hyperdrive binding named `HYPERDRIVE` that points to PostgreSQL. The server
+reads the binding's `connectionString`; it never needs to be copied into
+browser-visible settings. Configure Supabase and provider secrets as Worker
+secrets/variables. Local Cloudflare development can be initialized through
+`next.config.ts`; without a local or remote Hyperdrive binding, configure
+`DATABASE_URL` for the local process instead.
+
+Build and deploy with the Cloudflare adapter after configuring the Worker and
+its bindings:
 
 ```bash
-npm run enrich -- --file data/batch1.csv --dry-run
-npm run enrich -- --file data/batch1.csv
+npm run cf:build
+npx wrangler deploy
 ```
 
-Imports update existing rows matched by `unit_name` and `state_code`; unmatched rows are skipped. The enrichment pipeline reads only the supplied file and does not make requests to government portals.
+Do not treat the Cloudflare Workers config as evidence that the current
+production site runs on Cloudflare; CI currently deploys to Vercel.
 
----
+## Environment variables
 
-## Security
+`.env.example` lists supported local variables. `NEXT_PUBLIC_*` values are
+browser-visible by design; all database URLs, service-role keys, and provider
+tokens must remain server-side. Set `APP_ORIGIN` to the exact host serving the
+app to avoid rejecting legitimate verification requests.
 
-- React and Next.js patched to current secure releases
-- Middleware bypass header rejection
-- Strict security headers and permissions policy
-- Request body, origin, and rate-limit controls
-- Row-level security for database tables
-- Hash-chained audit entries
+## EPR compliance disclaimer
 
----
-
-## Roadmap
-
-- [x] 13-check verification engine
-- [x] Supabase seed fixtures and local verification
-- [x] Circuit breakers and graceful unavailable results
-- [ ] Live CPCB certificate registry integration
-- [ ] Expanded state-level source coverage
-- [ ] Continuous model retraining pipeline
-
----
+EPR Verify is an independent software tool. It is not operated, endorsed, or
+certified by the Central Pollution Control Board (CPCB), any State Pollution
+Control Board (SPCB), or another government authority. Public-source entries,
+processor registrations, and automated checks may be incomplete, stale, or
+incorrect. A `VERIFIED` result means only that the configured data and checks
+passed; it is not legal advice, an official compliance determination, or proof
+that recycling physically took place. Confirm compliance obligations and
+primary-source records with the relevant CPCB/SPCB and qualified counsel.
 
 ## License
 

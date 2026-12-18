@@ -1,9 +1,10 @@
 import { and, eq, gte, lte, sql } from "drizzle-orm";
-import { getDb } from "@/lib/db";
+import { getDb, hasDatabaseConnectionConfigured } from "@/lib/db";
 import { verifyGstin } from "@/lib/adapters/real";
 import { findMockCertificate } from "@/lib/adapters/mock";
 import { appendAuditEntry } from "@/lib/security/audit-logger";
 import { logServerError } from "@/lib/security/request";
+import { normalizeCertificateId } from "@/lib/verify/certificate-id";
 import {
   VERIFICATION_CHECKS,
   type VerificationCheck,
@@ -27,16 +28,19 @@ import type {
   BehavioralFeatures,
 } from "@/lib/verify/advanced-checks/types";
 import type { BehavioralSample } from "@/lib/verify/advanced-checks/behavioral-anomaly";
-import { ZodError } from "zod";
+import { z, ZodError } from "zod";
 import { isIndianStateCode } from "@/lib/data/real-pwp-fact-check";
 
 export type VerifyResult = {
   status:
     | "VERIFIED"
     | "FLAGGED"
+    | "EXPIRED"
+    | "REVOKED"
     | "UNAVAILABLE"
-    | "not_found"
-    | "source_verified";
+    | "NOT_FOUND"
+    | "SOURCE_VERIFIED";
+  reasonCode?: string;
   reason?: string;
   message?: string;
   hint?: string;
@@ -54,7 +58,125 @@ type Evaluation = {
   advancedChecks?: AdvancedCheckResult[];
 };
 
+export class InvalidCertificateIdError extends Error {
+  constructor() {
+    super("Invalid certificate ID.");
+    this.name = "InvalidCertificateIdError";
+  }
+}
+
+class InvalidDatabaseRecordError extends Error {
+  constructor() {
+    super("A verification database record failed validation.");
+    this.name = "InvalidDatabaseRecordError";
+  }
+}
+
+const numericDatabaseValueSchema = z.union([
+  z.string().regex(/^-?\d+(?:\.\d+)?$/),
+  z.number().finite(),
+]);
+const nullableNumericDatabaseValueSchema = numericDatabaseValueSchema.nullable();
+
+const realPwpRecordSchema = z.object({
+  id: z.string().uuid(),
+  unitName: z.string().min(1).max(256),
+  address: z.string().max(512).nullable(),
+  stateCode: z.string().min(1).max(32),
+  registrationType: z.string().max(128).nullable(),
+  ctoName: z.string().max(256).nullable(),
+  ctoExpiry: z.string().max(32).nullable(),
+  gstin: z.string().max(32).nullable(),
+  registeredCapacityMt: nullableNumericDatabaseValueSchema,
+  issuedLast12MonthsMt: nullableNumericDatabaseValueSchema,
+  validFrom: z.string().max(32).nullable(),
+  validUntil: z.string().max(32).nullable(),
+  eprCategory: z.string().max(128).nullable(),
+  lastEnrichedAt: z.date().nullable(),
+  sourceUrl: z.string().url().max(2048),
+  sourceName: z.enum(["CPCB_PWP_PDF", "MPCB_DASHBOARD"]),
+  fetchedAt: z.date(),
+  factCheckStatus: z.enum([
+    "pending",
+    "verified",
+    "discrepancy",
+    "unverifiable",
+  ]),
+  factCheckNotes: z.string().max(4096).nullable(),
+});
+
+const certificateRecordSchema = z.object({
+  id: z.string().uuid(),
+  certId: z.string().min(1).max(128),
+  certificateStatus: z.enum(["active", "expired", "revoked"]),
+  pwpId: z.string().uuid(),
+  piboId: z.string().uuid(),
+  quantityKg: numericDatabaseValueSchema,
+  recycledContent: numericDatabaseValueSchema,
+  pwpName: z.string().max(256).nullable(),
+  pwpGstin: z.string().max(32).nullable(),
+  pwpStatus: z.string().max(32).nullable(),
+  registeredCapacityKg: nullableNumericDatabaseValueSchema,
+  pwpRecordId: z.string().uuid().nullable(),
+  pwpAddress: z.string().max(512).nullable(),
+  pwpRegisteredAt: z.date().nullable(),
+  pwpState: z.string().max(64).nullable(),
+  pwpInspectionDate: z.string().max(32).nullable(),
+  piboName: z.string().max(256).nullable(),
+  piboGstin: z.string().max(32).nullable(),
+  piboAnnualPlasticUsageKg: nullableNumericDatabaseValueSchema,
+  invoiceIrn: z.string().max(256).nullable(),
+  certificateAddress: z.string().max(512).nullable(),
+  issueDate: z.date(),
+  expiryDate: z.date(),
+});
+
+const ctoRecordSchema = z.object({
+  id: z.string().uuid(),
+  totalIntakeKg: nullableNumericDatabaseValueSchema,
+  issueDate: z.string().max(32),
+  sourceState: z.string().max(64).nullable(),
+  issuingBody: z.string().max(256).nullable(),
+});
+
+const historyRecordSchema = z.object({
+  pwpId: z.string().uuid(),
+  piboId: z.string().uuid(),
+  quantityKg: numericDatabaseValueSchema,
+  issueDate: z.date(),
+  capacityKg: nullableNumericDatabaseValueSchema,
+  registeredAt: z.date().nullable(),
+  ctoExpiry: z.string().max(32).nullable(),
+});
+
+const transferRecordSchema = z.object({
+  certId: z.string().min(1).max(128),
+  fromPiboId: z.string().uuid().nullable(),
+  toPiboId: z.string().uuid().nullable(),
+  quantityKg: numericDatabaseValueSchema,
+  transferredAt: z.date(),
+});
+
+function parseDatabaseRecord<T extends z.ZodType>(
+  schema: T,
+  value: unknown,
+): z.infer<T> {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) {
+    throw new InvalidDatabaseRecordError();
+  }
+  return parsed.data;
+}
+
 const demoAuditLog: Array<{ entityId: string | null; action: string }> = [];
+
+function isLocalMockMode() {
+  return (
+    process.env.DATA_MODE === "mock" &&
+    process.env.NODE_ENV !== "test" &&
+    process.env.NODE_ENV !== "production"
+  );
+}
 
 export function getSeedCertificateResult(certId: string): VerifyResult | null {
   const normalizedCertId = certId.toUpperCase();
@@ -74,6 +196,7 @@ export function getSeedCertificateResult(certId: string): VerifyResult | null {
   if (normalizedCertId === "TEST-003") {
     return {
       status: "UNAVAILABLE",
+      reasonCode: "GSTIN_EVIDENCE_UNAVAILABLE",
       reason: "Required GST/IRN evidence is unavailable.",
       data,
     };
@@ -91,7 +214,8 @@ async function evaluateDemoCertificate(certId: string): Promise<Evaluation> {
     return {
       entityId: null,
       result: {
-        status: "not_found",
+        status: "NOT_FOUND",
+        reasonCode: "CERTIFICATE_NOT_FOUND",
         message: `Certificate '${certId}' was not found in our records.`,
         hint:
           "Verify the ID is correct. If it's a real certificate, it may not be in our database yet.",
@@ -100,11 +224,12 @@ async function evaluateDemoCertificate(certId: string): Promise<Evaluation> {
     };
   }
 
-  if (certId.toUpperCase() === "TEST-003") {
+  if (certId === "TEST-003") {
     return {
       entityId: certificate.certId,
       result: {
         status: "UNAVAILABLE",
+        reasonCode: "GSTIN_EVIDENCE_UNAVAILABLE",
         reason: "Required GST/IRN evidence is unavailable.",
         data: certificate,
       },
@@ -142,13 +267,9 @@ async function evaluateCertificate(
   certId: string,
   refreshRequested = false,
 ): Promise<Evaluation> {
-  const db = getDb();
-  if (
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-      certId,
-    )
-  ) {
-    const [sourceRecord] = await db
+  const db = await getDb();
+  if (z.string().uuid().safeParse(certId).success) {
+    const [sourceRecordRow] = await db
       .select({
         id: realPwpRecords.id,
         unitName: realPwpRecords.unitName,
@@ -173,6 +294,9 @@ async function evaluateCertificate(
       .from(realPwpRecords)
       .where(eq(realPwpRecords.id, certId))
       .limit(1);
+    const sourceRecord = sourceRecordRow
+      ? parseDatabaseRecord(realPwpRecordSchema, sourceRecordRow)
+      : undefined;
     if (sourceRecord) {
       const stateValid = isIndianStateCode(sourceRecord.stateCode);
       const hasDiscrepancy = sourceRecord.factCheckStatus === "discrepancy";
@@ -232,8 +356,14 @@ async function evaluateCertificate(
           check: "fact_check_status",
           name: "Fact Check Status",
           status: sourceRecord.factCheckStatus === "verified" ? "pass" : "flag",
-          reason: `${sourceRecord.factCheckStatus}${sourceRecord.factCheckNotes ? `: ${sourceRecord.factCheckNotes}` : ""}`,
-          detail: `${sourceRecord.factCheckStatus}${sourceRecord.factCheckNotes ? `: ${sourceRecord.factCheckNotes}` : ""}`,
+          reason:
+            sourceRecord.factCheckStatus === "verified"
+              ? "The imported source record passed its fact-check."
+              : "The imported source record needs review.",
+          detail:
+            sourceRecord.factCheckStatus === "verified"
+              ? "The imported source record passed its fact-check."
+              : "The imported source record needs review.",
         },
         {
           check: "cto_details",
@@ -313,13 +443,12 @@ async function evaluateCertificate(
         entityId: sourceRecord.id,
         advancedChecks: checks,
         result: {
-          status: "source_verified",
+          status: "SOURCE_VERIFIED",
           reason: !stateValid
             ? `State/UT code ${sourceRecord.stateCode} is not recognized.`
             : hasDiscrepancy
-              ? sourceRecord.factCheckNotes ??
-                "The imported public record has a fact-check discrepancy."
-              : "VERIFIED (partial — 3/13 checks from public data)",
+              ? "The imported public record has a fact-check discrepancy."
+              : "A public processor registry row was found; this is not certificate verification.",
           checks,
           notes,
           pendingFields,
@@ -348,7 +477,7 @@ async function evaluateCertificate(
       };
     }
   }
-  const [certificate] = await db
+  const [certificateRow] = await db
     .select({
       id: certificates.id,
       certId: certificates.certId,
@@ -372,19 +501,25 @@ async function evaluateCertificate(
       invoiceIrn: certificates.invoiceIrn,
       certificateAddress: certificates.certificateAddress,
       issueDate: certificates.issueDate,
+      expiryDate: certificates.expiryDate,
     })
     .from(certificates)
     .leftJoin(pwps, eq(certificates.pwpId, pwps.id))
     .leftJoin(pwpRecords, eq(pwpRecords.pwpId, pwps.id))
     .leftJoin(pibos, eq(certificates.piboId, pibos.id))
-    .where(eq(certificates.certId, certId))
+    .where(sql`lower(${certificates.certId}) = ${certId.toLowerCase()}`)
     .limit(1);
+
+  const certificate = certificateRow
+    ? parseDatabaseRecord(certificateRecordSchema, certificateRow)
+    : undefined;
 
   if (!certificate) {
     return {
       entityId: null,
       result: {
-        status: "not_found",
+        status: "NOT_FOUND",
+        reasonCode: "CERTIFICATE_NOT_FOUND",
         message: `Certificate '${certId}' was not found in our records.`,
         hint:
           "Verify the ID is correct. If it's a real certificate, it may not be in our database yet.",
@@ -397,6 +532,7 @@ async function evaluateCertificate(
     certificate.piboName === null
       ? undefined
       : {
+          certId: certificate.certId,
           piboName: certificate.piboName,
           recycledContent: certificate.recycledContent,
           ...(certificate.certId.startsWith("TEST-")
@@ -414,6 +550,33 @@ async function evaluateCertificate(
     result: { status: "FLAGGED", reason, ...(data ? { data } : {}) },
     failedCheck,
   });
+
+  if (certificate.certificateStatus === "revoked") {
+    return {
+      entityId: certificate.id,
+      result: {
+        status: "REVOKED",
+        reasonCode: "CERTIFICATE_REVOKED",
+        reason: "This certificate is recorded as revoked.",
+        ...(data ? { data } : {}),
+      },
+    };
+  }
+
+  if (
+    certificate.certificateStatus === "expired" ||
+    certificate.expiryDate.getTime() < Date.now()
+  ) {
+    return {
+      entityId: certificate.id,
+      result: {
+        status: "EXPIRED",
+        reasonCode: "CERTIFICATE_EXPIRED",
+        reason: "This certificate is recorded as expired.",
+        ...(data ? { data } : {}),
+      },
+    };
+  }
 
   if (
     certificate.certificateStatus !== "active" ||
@@ -435,12 +598,16 @@ async function evaluateCertificate(
     return flagged("The processor is not active.", "pwp_registration");
   }
 
-  if (certificate.certId.toUpperCase() === "TEST-003") {
+  if (
+    isLocalMockMode() &&
+    certificate.certId.toUpperCase() === "TEST-003"
+  ) {
     return {
       entityId: certificate.id,
       failedCheck: "gstin_status",
       result: {
         status: "UNAVAILABLE",
+        reasonCode: "GSTIN_EVIDENCE_UNAVAILABLE",
         reason: "Required GST/IRN evidence is unavailable.",
         ...(data ? { data } : {}),
       },
@@ -448,7 +615,7 @@ async function evaluateCertificate(
   }
 
   const today = new Date().toISOString().slice(0, 10);
-  const [currentCto] = await db
+  const [currentCtoRow] = await db
     .select({
       id: ctos.id,
       totalIntakeKg: ctos.totalIntakeKg,
@@ -466,14 +633,18 @@ async function evaluateCertificate(
       ),
     )
     .limit(1);
+  const currentCto = currentCtoRow
+    ? parseDatabaseRecord(ctoRecordSchema, currentCtoRow)
+    : undefined;
 
   if (!currentCto) {
     return flagged("The processor's CTO is expired or inactive.", "spcb_consent");
   }
 
   if (
-    certificate.certId === "TEST-001" ||
-    certificate.certId === "TEST-002"
+    isLocalMockMode() &&
+    (certificate.certId === "TEST-001" ||
+      certificate.certId === "TEST-002")
   ) {
     return {
       entityId: certificate.id,
@@ -497,6 +668,7 @@ async function evaluateCertificate(
       failedCheck: "gstin_status",
       result: {
         status: "UNAVAILABLE",
+        reasonCode: "GSTIN_PROVIDER_UNAVAILABLE",
         reason: "GSTIN registry verification is unavailable.",
         ...(data ? { data } : {}),
       },
@@ -508,7 +680,7 @@ async function evaluateCertificate(
 
   const windowStart = new Date();
   windowStart.setUTCFullYear(windowStart.getUTCFullYear() - 1);
-  const [capacityCheck] = await db
+  const [capacityCheckRow] = await db
     .select({
       exceedsCapacity: sql<boolean>`coalesce(sum(${certificates.quantityKg}), 0) > ${certificate.registeredCapacityKg}`,
     })
@@ -520,6 +692,13 @@ async function evaluateCertificate(
         lte(certificates.issueDate, new Date()),
       ),
     );
+  const [capacityCheck] = parseDatabaseRecord(
+    z.array(z.object({ exceedsCapacity: z.boolean() })),
+    capacityCheckRow ? [capacityCheckRow] : [],
+  );
+  if (!capacityCheck) {
+    throw new InvalidDatabaseRecordError();
+  }
 
   if (capacityCheck.exceedsCapacity) {
     return flagged(
@@ -594,26 +773,26 @@ function unavailableAdvancedChecks(reason: string): AdvancedCheckResult[] {
 }
 
 async function loadAdvancedChecks(
-  db: ReturnType<typeof getDb>,
+  db: Awaited<ReturnType<typeof getDb>>,
   certificate: {
     certId: string;
     pwpId: string;
     piboId: string;
-    quantityKg: string;
-    registeredCapacityKg: string | null;
+    quantityKg: string | number;
+    registeredCapacityKg: string | number | null;
     pwpGstin: string | null;
     piboGstin: string | null;
     pwpAddress: string | null;
     pwpRegisteredAt: Date | null;
     pwpState: string | null;
     pwpInspectionDate: string | null;
-    piboAnnualPlasticUsageKg: string | null;
+    piboAnnualPlasticUsageKg: string | number | null;
     invoiceIrn: string | null;
     certificateAddress: string | null;
     issueDate: Date;
   },
   cto: {
-    totalIntakeKg: string | null;
+    totalIntakeKg: string | number | null;
     issueDate: string;
     sourceState: string | null;
     issuingBody: string | null;
@@ -621,7 +800,7 @@ async function loadAdvancedChecks(
 ): Promise<AdvancedCheckResult[]> {
   const since = new Date();
   since.setUTCDate(since.getUTCDate() - 365);
-  const history = await db
+  const historyRows = await db
     .select({
       pwpId: certificates.pwpId,
       piboId: certificates.piboId,
@@ -641,15 +820,7 @@ async function loadAdvancedChecks(
       ),
     )
     .limit(10_000);
-  const rows = history as Array<{
-    pwpId: string;
-    piboId: string;
-    quantityKg: string;
-    issueDate: Date;
-    capacityKg: string | null;
-    registeredAt: Date | null;
-    ctoExpiry: string | null;
-  }>;
+  const rows = parseDatabaseRecord(z.array(historyRecordSchema), historyRows);
   const byPwp = new Map<string, typeof rows>();
   for (const row of rows) {
     byPwp.set(row.pwpId, [...(byPwp.get(row.pwpId) ?? []), row]);
@@ -706,7 +877,7 @@ async function loadAdvancedChecks(
   const pwpIssuedKg = rows
     .filter((row) => row.pwpId === certificate.pwpId)
     .reduce((sum, row) => sum + Number(row.quantityKg), 0);
-  const transfers = await db
+  const transferRowsRaw = await db
     .select({
       certId: transferRecords.certId,
       fromPiboId: transferRecords.fromPibo,
@@ -717,13 +888,10 @@ async function loadAdvancedChecks(
     .from(transferRecords)
     .where(eq(transferRecords.certId, certificate.certId))
     .limit(100);
-  const transferRows = transfers as Array<{
-    certId: string;
-    fromPiboId: string | null;
-    toPiboId: string | null;
-    quantityKg: string;
-    transferredAt: Date;
-  }>;
+  const parsedTransferRows = parseDatabaseRecord(
+    z.array(transferRecordSchema),
+    transferRowsRaw,
+  );
   const context: CertificateAdvancedContext = {
     pwpId: certificate.pwpId,
     certificateId: certificate.certId,
@@ -748,7 +916,7 @@ async function loadAdvancedChecks(
         ? null
         : Number(certificate.piboAnnualPlasticUsageKg),
     certificatesPurchasedKg: piboPurchasedKg,
-    transfers: transferRows
+    transfers: parsedTransferRows
       .filter(
         (row): row is typeof row & { fromPiboId: string; toPiboId: string } =>
           Boolean(row.fromPiboId && row.toPiboId),
@@ -782,15 +950,24 @@ export async function verifyCertificate(
   certId: string,
   options: { refreshRequested?: boolean } = {},
 ): Promise<VerifyResult> {
-  const seedResult = getSeedCertificateResult(certId);
-  if (seedResult) return seedResult;
+  const normalizedCertId = normalizeCertificateId(certId);
+  if (!normalizedCertId) {
+    throw new InvalidCertificateIdError();
+  }
+
+  const isDemoModeEnabled = isLocalMockMode();
+
+  if (isDemoModeEnabled) {
+    const seedResult = getSeedCertificateResult(normalizedCertId);
+    if (seedResult) return seedResult;
+  }
 
   const isDemoMode =
-    !process.env.DATABASE_URL && process.env.NODE_ENV !== "test";
+    isDemoModeEnabled && !(await hasDatabaseConnectionConfigured());
 
   if (isDemoMode) {
     try {
-      const evaluation = await evaluateDemoCertificate(certId);
+      const evaluation = await evaluateDemoCertificate(normalizedCertId);
       const action =
         evaluation.result.status === "VERIFIED"
           ? "verification_verified"
@@ -806,6 +983,7 @@ export async function verifyCertificate(
       logServerError("Demo verification evidence unavailable", error);
       return {
         status: "UNAVAILABLE",
+        reasonCode: "DEMO_DATA_UNAVAILABLE",
         reason: "Sample verification evidence is temporarily unavailable.",
       };
     }
@@ -815,7 +993,7 @@ export async function verifyCertificate(
 
   try {
     evaluation = await evaluateCertificate(
-      certId,
+      normalizedCertId,
       options.refreshRequested ?? false,
     );
   } catch (error) {
@@ -824,25 +1002,34 @@ export async function verifyCertificate(
       await appendAuditEntry({
         action: "verification_error",
         targetTable: "certificates",
-        targetId: certId,
+        targetId: normalizedCertId,
       });
     } catch (auditError) {
       logServerError("Verification audit unavailable", auditError);
     }
     return {
       status: "UNAVAILABLE",
-      message: "Database temporarily unreachable. Try again later.",
+      reasonCode:
+        error instanceof InvalidDatabaseRecordError
+          ? "INVALID_DATABASE_RECORD"
+          : (await hasDatabaseConnectionConfigured())
+            ? "DATABASE_UNAVAILABLE"
+            : "DATABASE_NOT_CONFIGURED",
+      message:
+        error instanceof InvalidDatabaseRecordError
+          ? "Verification data failed validation and requires review."
+          : "The verification service is temporarily unavailable.",
     };
   }
 
-  if (evaluation.result.status === "not_found") {
+  if (evaluation.result.status === "NOT_FOUND") {
     return evaluation.result;
   }
 
   const { result } = evaluation;
   let action = `verification_flagged:${result.reason ?? "unknown"}`;
   let verdict: "verified" | "flagged" | "unavailable" = "flagged";
-  if (result.status === "source_verified") {
+  if (result.status === "SOURCE_VERIFIED") {
     action = "verification_source_verified";
     verdict = "verified";
   } else if (result.status === "VERIFIED") {
@@ -851,9 +1038,11 @@ export async function verifyCertificate(
   } else if (result.status === "UNAVAILABLE") {
     action = "verification_unavailable";
     verdict = "unavailable";
+  } else if (result.status === "EXPIRED" || result.status === "REVOKED") {
+    action = `verification_${result.status.toLowerCase()}`;
   }
   try {
-    await getDb()
+    await (await getDb())
       .insert(verificationRuns)
       .values({
         certId,

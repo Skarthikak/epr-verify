@@ -2,15 +2,21 @@ import { describe, expect, it } from "vitest";
 import { signInRequestSchema, verifyRequestSchema } from "@/schemas/api";
 
 describe("API request schemas", () => {
-  it("strips HTML and trims certificate identifiers", () => {
+  it("normalizes and decodes certificate identifiers", () => {
     expect(
-      verifyRequestSchema.parse({ certId: " <b>CERT-01</b> " }),
+      verifyRequestSchema.parse({ certId: " cert%2d01 " }),
     ).toEqual({ certId: "CERT-01" });
   });
 
-  it("rejects certificate identifiers beyond the sanitized limit", () => {
+  it("rejects malformed or oversized certificate identifiers", () => {
     expect(
       verifyRequestSchema.safeParse({ certId: "C".repeat(129) }).success,
+    ).toBe(false);
+    expect(
+      verifyRequestSchema.safeParse({ certId: "CERT%ZZ" }).success,
+    ).toBe(false);
+    expect(
+      verifyRequestSchema.safeParse({ certId: "CERT ID" }).success,
     ).toBe(false);
   });
 

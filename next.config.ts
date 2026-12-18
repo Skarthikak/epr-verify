@@ -1,5 +1,10 @@
 import helmet from "helmet";
+import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 import type { NextConfig } from "next";
+
+if (process.env.NODE_ENV === "development") {
+  initOpenNextCloudflareForDev();
+}
 
 const directives: Record<string, string[]> = {
   ...helmet.contentSecurityPolicy.getDefaultDirectives(),
@@ -18,6 +23,7 @@ const directives: Record<string, string[]> = {
 
 if (process.env.NODE_ENV !== "production") {
   delete directives["upgrade-insecure-requests"];
+  directives["script-src"].push("'unsafe-eval'");
 }
 
 const contentSecurityPolicy = Object.entries(directives)
@@ -49,7 +55,6 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  output: "standalone",
   turbopack: {
     rules: {
       "*.css": {
