@@ -15,6 +15,22 @@ function displayValue(value: unknown): string | null {
   return null;
 }
 
+const checkStatusLabel: Record<
+  "pass" | "fail" | "flag" | "pending" | "warning" | "unavailable",
+  string
+> = {
+  pass: "Passed",
+  fail: "Failed",
+  flag: "Review required",
+  pending: "Evidence pending",
+  warning: "Informational",
+  unavailable: "Unavailable",
+};
+
+function checkStatusClass(status: keyof typeof checkStatusLabel) {
+  return `verification-check__status verification-check__status--${status}`;
+}
+
 export default function CertificateLookup({
   certId,
 }: CertificateLookupProps) {
@@ -25,6 +41,9 @@ export default function CertificateLookup({
 
   useEffect(() => {
     let cancelled = false;
+    setResult(null);
+    setError(null);
+
     void fetch("/api/verify", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -36,11 +55,14 @@ export default function CertificateLookup({
         if (!parsed.success) {
           throw new Error("The verification service returned an invalid response.");
         }
+        if (!response.ok && parsed.data.status !== "NOT_FOUND" && parsed.data.status !== "UNAVAILABLE") {
+          throw new Error("The verification service could not complete this check.");
+        }
         if (!cancelled) setResult(parsed.data);
       })
       .catch(() => {
         if (!cancelled) {
-          setError("The verification service could not be reached.");
+          setError("The verification service could not be reached. Please retry shortly.");
         }
       });
 
@@ -92,6 +114,28 @@ export default function CertificateLookup({
                 </p>
               ))}
             </section>
+
+            {result.checks?.length ? (
+              <section className="panel mt-6" aria-label="Verification evidence checks">
+                <h2 className="section-title">Evidence checks</h2>
+                <p className="qr-explanation mt-2">
+                  Each check reflects the evidence currently available to EPR Verify.
+                </p>
+                <ul className="verification-check-list mt-4">
+                  {result.checks.map((check) => (
+                    <li className="verification-check" key={check.check}>
+                      <div className="verification-check__heading">
+                        <strong>{check.name ?? check.check.replaceAll("_", " ")}</strong>
+                        <span className={checkStatusClass(check.status)}>
+                          {checkStatusLabel[check.status]}
+                        </span>
+                      </div>
+                      <p className="qr-explanation mt-1">{check.reason}</p>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
           </>
         ) : (
           <section className="panel mt-6" aria-live="polite">

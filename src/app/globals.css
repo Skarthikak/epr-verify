@@ -1329,3 +1329,57 @@ button {
     overflow-wrap: anywhere;
   }
 }
+
+.verification-check-list {
+  display: grid;
+  gap: 0;
+  margin-bottom: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.verification-check {
+  border-bottom: 1px solid var(--border);
+  padding: 12px 0;
+}
+
+.verification-check:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.verification-check__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.verification-check__status {
+  flex: 0 0 auto;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 650;
+  padding: 4px 8px;
+}
+
+.verification-check__status--pass {
+  border-color: color-mix(in srgb, var(--accent-green) 40%, var(--border));
+  color: var(--accent-green);
+}
+
+.verification-check__status--fail,
+.verification-check__status--flag {
+  border-color: color-mix(in srgb, var(--accent-amber) 45%, var(--border));
+  color: var(--accent-amber);
+}
+
+.verification-check__status--pending,
+.verification-check__status--unavailable {
+  color: var(--text-muted);
+}
