@@ -49,6 +49,8 @@ export type VerifyResult = {
   stale?: boolean;
   data?: object;
   checks?: AdvancedCheckResult[];
+  verificationRunId?: string;
+  verifiedAt?: string;
 };
 
 type Evaluation = {
@@ -1042,10 +1044,10 @@ export async function verifyCertificate(
     action = `verification_${result.status.toLowerCase()}`;
   }
   try {
-    await (await getDb())
+    const [persistedRun] = await (await getDb())
       .insert(verificationRuns)
       .values({
-        certId,
+        certId: normalizedCertId,
         initiatedBy: null,
         checkResults: {
           status: result.status,
@@ -1079,7 +1081,15 @@ export async function verifyCertificate(
           ...(result.reason ? { reason: result.reason } : {}),
         },
         verdict,
+      })
+      .returning({
+        id: verificationRuns.id,
+        timestamp: verificationRuns.timestamp,
       });
+    if (persistedRun) {
+      result.verificationRunId = persistedRun.id;
+      result.verifiedAt = persistedRun.timestamp.toISOString();
+    }
   } catch (error) {
     logServerError("Verification run persistence unavailable", error);
   }

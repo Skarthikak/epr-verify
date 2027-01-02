@@ -58,6 +58,8 @@ const verificationCheckSchema = z
 
 const resultFields = {
   reasonCode: z.string().regex(/^[A-Z0-9_]{2,64}$/).optional(),
+  verificationRunId: z.string().uuid().optional(),
+  verifiedAt: z.string().datetime().optional(),
   reason: z.string().max(512).optional(),
   message: z.string().max(512).optional(),
   hint: z.string().max(512).optional(),

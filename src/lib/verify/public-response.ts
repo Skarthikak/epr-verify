@@ -54,6 +54,8 @@ export function toPublicVerificationResponse(result: VerifyResult) {
   return verificationResponseSchema.parse({
     status: result.status,
     ...(result.reasonCode ? { reasonCode: result.reasonCode } : {}),
+    ...(result.verificationRunId ? { verificationRunId: result.verificationRunId } : {}),
+    ...(result.verifiedAt ? { verifiedAt: result.verifiedAt } : {}),
     ...(safeReason ? { reason: safeReason } : {}),
     ...(safeMessage ? { message: safeMessage } : {}),
     ...(result.hint ? { hint: result.hint.slice(0, 512) } : {}),

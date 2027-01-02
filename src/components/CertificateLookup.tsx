@@ -87,6 +87,18 @@ export default function CertificateLookup({
             <section className="panel mt-6" aria-label="Certificate details">
               <h1 className="section-title">Certificate verification</h1>
               <dl className="detail-list">
+                {result.verificationRunId ? (
+                  <div className="detail-row">
+                    <dt>Verification reference</dt>
+                    <dd className="monospace">{result.verificationRunId}</dd>
+                  </div>
+                ) : null}
+                {result.verifiedAt ? (
+                  <div className="detail-row">
+                    <dt>Checked at</dt>
+                    <dd>{new Date(result.verifiedAt).toLocaleString()}</dd>
+                  </div>
+                ) : null}
                 <div className="detail-row">
                   <dt>Certificate ID</dt>
                   <dd className="monospace">{certId}</dd>

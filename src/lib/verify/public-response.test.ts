@@ -55,4 +55,25 @@ describe("public verification response", () => {
     expect(JSON.stringify(response)).not.toContain("private-host");
     expect(JSON.stringify(response)).not.toContain("driver error");
   });
+  it("returns a persisted verification reference without exposing internal check evidence", () => {
+    const response = toPublicVerificationResponse({
+      status: "VERIFIED",
+      verificationRunId: "3f7a1a0e-2f2c-4d85-9c25-8a52c0e3f5d1",
+      verifiedAt: "2026-12-30T10:00:00.000Z",
+      checks: [{
+        check: "certificate_registry",
+        status: "pass",
+        reason: "Internal database row id 123",
+        evidence: "private evidence payload",
+      }],
+    });
+    expect(response).toMatchObject({
+      status: "VERIFIED",
+      verificationRunId: "3f7a1a0e-2f2c-4d85-9c25-8a52c0e3f5d1",
+      verifiedAt: "2026-12-30T10:00:00.000Z",
+    });
+    expect(JSON.stringify(response)).not.toContain("private evidence payload");
+    expect(JSON.stringify(response)).not.toContain("Internal database row id");
+  });
+
 });
